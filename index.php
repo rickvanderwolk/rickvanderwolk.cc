@@ -3,7 +3,10 @@
 require_once 'functions.php';
 
 $data = json_decode(file_get_contents('data.json'), true);
-$projectsHtml = buildProjectsHtml($data['projects']);
+// Only projects with images (or marked "show"), and not marked "hidden"
+$projects = array_values(array_filter($data['projects'],
+    fn($p) => (!empty($p['images']) || !empty($p['show'])) && empty($p['hidden'])));
+$projectsHtml = buildProjectsHtml($projects);
 
 
 $scrollbarPrimaryColor = getRandomColor();
@@ -30,6 +33,9 @@ $trailColor = getRandomColor();
 <body>
     <div id="content">
         <h1><?php echo stylizeTitle($data['title']); ?></h1>
+        <?php if (!empty($data['subtitle'])): ?>
+        <p class="subtitle"><?php echo htmlspecialchars($data['subtitle']); ?></p>
+        <?php endif; ?>
 
         <?php echo $projectsHtml; ?>
 
@@ -47,5 +53,7 @@ $trailColor = getRandomColor();
 
     <script type="text/javascript" src="/assets/js/onblur.js" defer></script>
     <script type="text/javascript" src="/assets/js/mouse-trail.js" defer></script>
+    <script type="text/javascript" src="/assets/js/carousel.js" defer></script>
+    <script type="text/javascript" src="/assets/js/screensaver.js" defer></script>
 </body>
 </html>

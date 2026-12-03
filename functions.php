@@ -162,6 +162,7 @@ function buildProjectsHtml(array $projects): string
         $color = getRandomColor();
         $title = stylizeHeading($project['title'], $color);
         $tagsHtml = '<span class="project-tags">' . implode(', ', $project['tags']) . '</span>';
+        $yearsHtml = !empty($project['years']) ? "<span class=\"project-years\">{$project['years']}</span>" : '';
 
         $linksHtml = '<div class="project-links">';
         if (!empty($project['liveUrl'])) {
@@ -172,20 +173,46 @@ function buildProjectsHtml(array $projects): string
         }
         $linksHtml .= '</div>';
 
-        if (!empty($project['image'])) {
+        // One image: shown as is. More: a carousel, one whole image at a time,
+        // in a frame with the proportions of the first (imageSizes, set by
+        // sync.py). Swipe on touch, arrows and dots everywhere
+        // (assets/js/carousel.js).
+        $images = $project['images'] ?? (!empty($project['image']) ? [$project['image']] : []);
+        if ($images) {
             $imageLink = !empty($project['liveUrl']) ? $project['liveUrl'] : (!empty($project['codeUrl']) ? $project['codeUrl'] : '');
-            if ($imageLink) {
-                $imageHtml = "<div class=\"image-col\" style=\"border: 3px solid {$color};\"><a href=\"{$imageLink}\" target=\"_blank\" rel=\"noopener noreferrer\"><img src=\"{$project['image']}\" loading=\"lazy\"></a></div>";
-            } else {
-                $imageHtml = "<div class=\"image-col\" style=\"border: 3px solid {$color};\"><img src=\"{$project['image']}\" loading=\"lazy\"></div>";
+            $plainTitle = htmlspecialchars($project['title']);
+            $count = count($images);
+            $slides = '';
+            foreach ($images as $i => $image) {
+                $size = $project['imageSizes'][$i] ?? null;
+                $dims = $size ? " width=\"{$size[0]}\" height=\"{$size[1]}\"" : '';
+                $alt = $count > 1 ? "{$plainTitle}, " . ($i + 1) . " of {$count}" : $plainTitle;
+                $img = "<img src=\"{$image}\" alt=\"{$alt}\"{$dims} loading=\"lazy\">";
+                $slides .= $imageLink
+                    ? "<a class=\"slide\" href=\"{$imageLink}\" target=\"_blank\" rel=\"noopener noreferrer\">{$img}</a>"
+                    : "<div class=\"slide\">{$img}</div>";
             }
+            if ($count === 1) {
+                $inner = $slides;
+            } else {
+                $first = $project['imageSizes'][0] ?? null;
+                $ratio = $first ? "{$first[0]} / {$first[1]}" : '4 / 3';
+                $dots = str_repeat('<span class="dot"></span>', $count);
+                $inner = "<div class=\"carousel\">"
+                    . "<div class=\"slides\" style=\"aspect-ratio: {$ratio}\">{$slides}</div>"
+                    . "<button type=\"button\" class=\"carousel-button prev\" aria-label=\"Previous image\">&#8249;</button>"
+                    . "<button type=\"button\" class=\"carousel-button next\" aria-label=\"Next image\">&#8250;</button>"
+                    . "<div class=\"dots\" aria-hidden=\"true\">{$dots}</div>"
+                    . "</div>";
+            }
+            $imageHtml = "<div class=\"image-col\" style=\"border: 3px solid {$color};\">{$inner}</div>";
         } else {
             $imageHtml = "<div class=\"image-col\"></div>";
         }
 
         $projectsHtml .= "<div class=\"{$rowClass}\">
             {$imageHtml}
-            <div class=\"text-col\"><h2>{$title}</h2><p>{$project['description']}</p>{$tagsHtml}{$linksHtml}</div>
+            <div class=\"text-col\">{$yearsHtml}<h2>{$title}</h2><p>{$project['description']}</p>{$tagsHtml}{$linksHtml}</div>
         </div>";
     }
 

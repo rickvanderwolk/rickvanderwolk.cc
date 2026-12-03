@@ -1,86 +1,493 @@
 {
     "title": "Hello world",
+    "subtitle": "Welcome to my creative coding playground. Here's a selection.",
     "projects": [
         {
-            "title": "Vissenkom",
-            "description": "Een virtuele vissenkom die je fysieke aanwezigheid vereist.",
-            "image": "assets/images/vissenkom-preview.png",
+            "title": "AI, AI",
+            "years": "2026",
+            "description": "Two AIs chat on a screen. A visitor gives each of them a goal, and neither knows what the other was told.",
+            "source": "garage-7/praat",
+            "imageSource": [
+                "lab/exp-9/assets/screen.png",
+                "lab/exp-9/assets/phone.png"
+            ],
+            "images": [
+                "assets/images/praat-preview.png",
+                "assets/images/praat-preview-2.png"
+            ],
             "liveUrl": "",
-            "codeUrl": "https://github.com/rickvanderwolk/vissenkom",
+            "codeUrl": "",
             "tags": [
                 "games"
+            ],
+            "imageSizes": [
+                [
+                    1600,
+                    900
+                ],
+                [
+                    780,
+                    1688
+                ]
             ]
         },
         {
-            "title": "Soundscape",
-            "description": "What does a drawing sound like?",
-            "image": "assets/images/soundscape-preview.png",
-            "liveUrl": "https://rickvanderwolk.github.io/soundscape/",
-            "codeUrl": "https://github.com/rickvanderwolk/soundscape",
+            "title": "naamloos",
+            "show": true,
+            "years": "2026",
+            "description": "A listening work. Sounds without name, place, date or maker. Everyone listening hears the same sound at the same moment.",
+            "source": "garage-7/cc0-radio",
+            "images": [],
+            "liveUrl": "https://rickvanderwolk.cc/naamloos/",
+            "codeUrl": "",
             "tags": [
                 "audio"
-            ]
+            ],
+            "imageSizes": []
         },
         {
-            "title": "Pitchure",
-            "description": "Microphone as a paintbrush.",
-            "image": "assets/images/pitchure-preview.png",
-            "liveUrl": "https://rickvanderwolk.github.io/pitchure/",
-            "codeUrl": "https://github.com/rickvanderwolk/pitchure",
-            "tags": [
-                "audio"
-            ]
-        },
-        {
-            "title": "LED matrix",
-            "description": "A Python (Raspberry Pi) project to control an 8x8 LED matrix with various visualization modes. Display a clock, sorting algorithms, color battles, remote control via ntfy.sh, and more.",
-            "image": "assets/images/led-matrix-preview.jpg",
+            "title": "Flappy raaf",
+            "hidden": true,
+            "years": "2026",
+            "description": "Jump on a trampoline and the raven on the screen flies along. A distance sensor under the mat measures each jump.",
+            "source": "flappy-raaf",
+            "imageSource": "docs/avond.png",
+            "images": [],
             "liveUrl": "",
-            "codeUrl": "https://github.com/rickvanderwolk/led-matrix",
+            "codeUrl": "https://github.com/rickvanderwolk/flappy-raaf",
+            "tags": [
+                "games"
+            ],
+            "imageSizes": []
+        },
+        {
+            "title": "Maas",
+            "years": "2026",
+            "description": "A landscape worn down by the daily discharge of the river Maas at Lith.",
+            "source": "rickvanderwolk.cc/maas",
+            "images": [],
+            "liveUrl": "https://rickvanderwolk.cc/maas/lab/exp-3.html",
+            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/maas",
+            "tags": [
+                "data"
+            ],
+            "imageSizes": []
+        },
+        {
+            "title": "fc1042",
+            "years": "2026",
+            "description": "Live camera image becomes sound. You stand in front of it, move, and hear what you do.",
+            "source": "rickvanderwolk.cc/fc1042",
+            "images": [],
+            "liveUrl": "https://rickvanderwolk.cc/fc1042/",
+            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/fc1042",
+            "tags": [
+                "audio"
+            ],
+            "imageSizes": []
+        },
+        {
+            "title": "Pencycle",
+            "years": "2026",
+            "description": "A GPS logger on the USB-C port of my bike. Every ride becomes a drawing.",
+            "source": "pencycle",
+            "imageSource": "assets/preview2-optimized.jpg",
+            "images": [
+                "assets/images/pencycle-preview.jpg",
+                "assets/images/pencycle-preview-2.jpg"
+            ],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/pencycle",
+            "tags": [
+                "data"
+            ],
+            "imageSizes": [
+                [
+                    900,
+                    1200
+                ],
+                [
+                    900,
+                    1200
+                ]
+            ]
+        },
+        {
+            "title": "Doolhof",
+            "years": "2026",
+            "description": "A playable version of the Windows 95 maze screensaver. Walk it with the arrow keys, the mouse or by touch.",
+            "source": "rickvanderwolk.cc/doolhof",
+            "imageSource": "../../catalogus/output/screenshots/doolhof.png",
+            "images": [
+                "assets/images/doolhof-preview.png"
+            ],
+            "liveUrl": "https://rickvanderwolk.cc/doolhof/",
+            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/doolhof",
+            "tags": [
+                "games"
+            ],
+            "imageSizes": [
+                [
+                    1280,
+                    800
+                ]
+            ]
+        },
+        {
+            "title": "Ooit",
+            "years": "2026",
+            "description": "A ball that only bounces, like the old DVD logo, in a maze. It never steers, so it may reach the exit someday, or never.",
+            "source": "rickvanderwolk.cc/ooit",
+            "imageSource": "../../catalogus/output/screenshots/ooit.png",
+            "images": [
+                "assets/images/ooit-preview.png"
+            ],
+            "liveUrl": "https://rickvanderwolk.cc/ooit/",
+            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/ooit",
+            "tags": [
+                "games",
+                "time"
+            ],
+            "imageSizes": [
+                [
+                    1280,
+                    800
+                ]
+            ]
+        },
+        {
+            "title": "Doek",
+            "years": "2026",
+            "description": "A series of experiments on one canvas.",
+            "source": "rickvanderwolk.cc/doek",
+            "images": [
+                "assets/images/doek-preview.jpg"
+            ],
+            "liveUrl": "https://rickvanderwolk.cc/doek/",
+            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/doek",
             "tags": [
                 "light"
+            ],
+            "imageSizes": [
+                [
+                    1200,
+                    750
+                ]
             ]
         },
         {
-            "title": "8UYwZK4",
-            "description": "Time is relative",
-            "image": "assets/images/8UYwZK4.png",
-            "liveUrl": "https://rickvanderwolk.cc/8UYwZK4/",
-            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/8UYwZK4",
-            "tags": [
-                "time"
-            ]
-        },
-        {
-            "title": "Unix gradient",
-            "description": "A long-running color generator that changes every second, driven by the Unix timestamp. Based on calculations starting from the Unix epoch on January 1, 1970, it will produce unique gradients for the next 8.9 million years. Designed for both Philips Hue lights and web.",
-            "image": "assets/images/unix-gradient-preview.png",
-            "liveUrl": "https://unixgradient.org/",
-            "codeUrl": "https://github.com/rickvanderwolk/unix-gradient",
+            "title": "Carpe lucem",
+            "years": "2026",
+            "description": "A ring of LEDs showing the light of the past day. Each new measurement pushes the rest along.",
+            "source": "carpe-lucem",
+            "images": [
+                "assets/images/carpe-lucem-preview.jpg",
+                "assets/images/carpe-lucem-preview-2.jpg"
+            ],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/carpe-lucem",
             "tags": [
                 "light",
                 "time"
+            ],
+            "imageSizes": [
+                [
+                    1200,
+                    900
+                ],
+                [
+                    1200,
+                    900
+                ]
             ]
         },
         {
             "title": "No video game",
+            "years": "2026",
             "description": "A video game without video.",
-            "image": "",
+            "source": "no-video-game",
+            "images": [],
             "liveUrl": "https://rickvanderwolk.github.io/no-video-game/",
             "codeUrl": "https://github.com/rickvanderwolk/no-video-game",
             "tags": [
                 "audio",
                 "games"
+            ],
+            "imageSizes": []
+        },
+        {
+            "title": "Organ",
+            "years": "2025–2026",
+            "description": "Real-time audio visualizers on an LED strip: lava, spectrum and trail.",
+            "source": "organ",
+            "images": [],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/organ",
+            "tags": [
+                "audio",
+                "light"
+            ],
+            "imageSizes": []
+        },
+        {
+            "title": "Living room",
+            "years": "2025–2026",
+            "description": "A soundscape that slowly composes itself as the room changes.",
+            "source": "living-room",
+            "images": [
+                "assets/images/living-room-preview.png"
+            ],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/living-room",
+            "tags": [
+                "audio",
+                "light"
+            ],
+            "imageSizes": [
+                [
+                    597,
+                    600
+                ]
             ]
         },
         {
-            "title": "naamloos",
-            "description": "",
-            "image": "",
-            "liveUrl": "https://rickvanderwolk.cc/naamloos/",
-            "codeUrl": "",
+            "title": "LED runner",
+            "years": "2025–2026",
+            "description": "An endless runner on an LED strip for one to four players with gamepads.",
+            "source": "led-runner",
+            "images": [],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/led-runner",
+            "tags": [
+                "games",
+                "light"
+            ],
+            "imageSizes": []
+        },
+        {
+            "title": "Soundscape",
+            "years": "2025–2026",
+            "description": "What does a drawing sound like?",
+            "source": "soundscape",
+            "images": [
+                "assets/images/soundscape-preview.png"
+            ],
+            "liveUrl": "https://rickvanderwolk.github.io/soundscape/",
+            "codeUrl": "https://github.com/rickvanderwolk/soundscape",
             "tags": [
                 "audio"
+            ],
+            "imageSizes": [
+                [
+                    1200,
+                    750
+                ]
+            ]
+        },
+        {
+            "title": "Vissenkom",
+            "years": "2025–2026",
+            "description": "A virtual fishbowl that needs your physical presence.",
+            "source": "vissenkom",
+            "images": [
+                "assets/images/vissenkom-preview.png",
+                "assets/images/vissenkom-preview-2.png"
+            ],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/vissenkom",
+            "tags": [
+                "games"
+            ],
+            "imageSizes": [
+                [
+                    1200,
+                    675
+                ],
+                [
+                    420,
+                    909
+                ]
+            ]
+        },
+        {
+            "title": "Pi radio",
+            "years": "2024–2026",
+            "description": "Internet radio controlled with an NES gamepad.",
+            "source": "pi-radio",
+            "images": [
+                "assets/images/pi-radio-preview.png"
+            ],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/pi-radio",
+            "tags": [
+                "audio"
+            ],
+            "imageSizes": [
+                [
+                    600,
+                    450
+                ]
+            ]
+        },
+        {
+            "title": "Tennis clock",
+            "years": "2024–2026",
+            "description": "Two paddles play tennis, the score is the time.",
+            "source": "rickvanderwolk.cc/tennis-clock",
+            "imageSource": "../../catalogus/output/screenshots/tennis-clock.png",
+            "images": [
+                "assets/images/tennis-clock-preview.png"
+            ],
+            "liveUrl": "https://rickvanderwolk.cc/tennis-clock/",
+            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/tennis-clock",
+            "tags": [
+                "time",
+                "games"
+            ],
+            "imageSizes": [
+                [
+                    1280,
+                    800
+                ]
+            ]
+        },
+        {
+            "title": "LED matrix",
+            "years": "2023, 2025–2026",
+            "description": "An 8x8 LED matrix on a Raspberry Pi with modes like a clock, sorting algorithms, color battles and a small living landscape.",
+            "source": "led-matrix",
+            "images": [
+                "assets/images/led-matrix-preview.jpg"
+            ],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/led-matrix",
+            "tags": [
+                "light"
+            ],
+            "imageSizes": [
+                [
+                    1000,
+                    750
+                ]
+            ]
+        },
+        {
+            "title": "Wind up clock",
+            "years": "2023, 2026",
+            "description": "A clock that only runs when you wind it. Click to give it more ticks.",
+            "source": "rickvanderwolk.cc/wind-up-clock",
+            "imageSource": "../../catalogus/output/screenshots/wind-up-clock.png",
+            "images": [
+                "assets/images/wind-up-clock-preview.png"
+            ],
+            "liveUrl": "https://rickvanderwolk.cc/wind-up-clock/",
+            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/wind-up-clock",
+            "tags": [
+                "time"
+            ],
+            "imageSizes": [
+                [
+                    1280,
+                    800
+                ]
+            ]
+        },
+        {
+            "title": "Scroll race",
+            "years": "2023–2026",
+            "description": "A multiplayer race where players scroll on their phones. The race is shown on a large screen.",
+            "source": [
+                "scroll-race",
+                "garage-6/scroll-race"
+            ],
+            "images": [
+                "assets/images/scroll-race-preview.png",
+                "assets/images/scroll-race-preview-2.png",
+                "assets/images/scroll-race-preview-3.png",
+                "assets/images/scroll-race-preview-4.png",
+                "assets/images/scroll-race-preview-5.png",
+                "assets/images/scroll-race-preview-6.png"
+            ],
+            "liveUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/scroll-race",
+            "tags": [
+                "games"
+            ],
+            "imageSizes": [
+                [
+                    800,
+                    500
+                ],
+                [
+                    800,
+                    500
+                ],
+                [
+                    800,
+                    500
+                ],
+                [
+                    800,
+                    500
+                ],
+                [
+                    800,
+                    500
+                ],
+                [
+                    800,
+                    500
+                ]
+            ]
+        },
+        {
+            "title": "8UYwZK4",
+            "years": "2022, 2025",
+            "description": "Time is relative.",
+            "source": "rickvanderwolk.cc/8UYwZK4",
+            "imageSource": "../../catalogus/output/screenshots/8UYwZK4.png",
+            "images": [
+                "assets/images/8UYwZK4-preview.png"
+            ],
+            "liveUrl": "https://rickvanderwolk.cc/8UYwZK4/",
+            "codeUrl": "https://github.com/rickvanderwolk/rickvanderwolk.cc/tree/main/8UYwZK4",
+            "tags": [
+                "time"
+            ],
+            "imageSizes": [
+                [
+                    1280,
+                    800
+                ]
+            ]
+        },
+        {
+            "title": "Unix gradient",
+            "years": "2018–2020, 2022, 2024–2026",
+            "description": "A color that changes every second, driven by the Unix timestamp. Unique for the next 8.9 million years. For the web and Philips Hue lights.",
+            "source": [
+                "unix-gradient",
+                "garage-1/unix-gradient",
+                "garage-1/garage/unix-gradient",
+                "garage-1/garage/unix-gradient-philips-hue",
+                "garage-2/unix-gradient",
+                "garage-2/unix-gradient-philips-hue",
+                "garage-3/unix-gradient-philips-hue"
+            ],
+            "images": [
+                "assets/images/unix-gradient-preview.png"
+            ],
+            "liveUrl": "https://unixgradient.org/",
+            "codeUrl": "https://github.com/rickvanderwolk/unix-gradient",
+            "tags": [
+                "light",
+                "time"
+            ],
+            "imageSizes": [
+                [
+                    1200,
+                    96
+                ]
             ]
         }
     ]

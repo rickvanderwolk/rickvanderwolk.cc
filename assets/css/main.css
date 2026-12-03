@@ -120,6 +120,13 @@ body {
     margin-top: 3.5rem;
 }
 
+/* Under the title: plain, so the title keeps the attention. */
+.subtitle {
+    margin: -0.5rem 0 0;
+    font-size: 1.1rem;
+    color: #aaa;
+}
+
 .row-reverse {
     flex-direction: row-reverse;
 }
@@ -148,6 +155,14 @@ body {
 .text-col p {
     margin: 0;
     line-height: 1.6;
+}
+
+.project-years {
+    display: block;
+    margin-bottom: -0.6rem;
+    font-size: 1rem;
+    letter-spacing: 0.1em;
+    color: #aaa;
 }
 
 .project-tags {
@@ -199,6 +214,86 @@ body {
 
 .image-col img {
     max-width: 100%;
+    height: auto;
+}
+
+/* === Carousel: one whole image at a time; swipe, arrows or dots === */
+.carousel {
+    position: relative;
+}
+
+.carousel .slides {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+}
+
+.carousel .slides::-webkit-scrollbar {
+    display: none;
+}
+
+.carousel .slide {
+    flex: 0 0 100%;
+    scroll-snap-align: start;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform: none;
+}
+
+.carousel .slide img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.carousel-button {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 2.75rem;
+    height: 2.75rem;
+    border: 2px solid white;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.6);
+    color: white;
+    font-size: 1.8rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.carousel-button.prev { left: 0.5rem; }
+.carousel-button.next { right: 0.5rem; }
+
+.carousel-button:hover,
+.carousel-button:focus-visible {
+    background: black;
+}
+
+.carousel .dots {
+    position: absolute;
+    bottom: 0.5rem;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    gap: 0.4rem;
+    pointer-events: none;
+}
+
+.carousel .dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.45);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
+
+.carousel .dot.active {
+    background: white;
 }
 
 /* === Links === */
@@ -273,9 +368,27 @@ img {
         flex-direction: column;
     }
 
-    .text-col {
-        text-align: center;
+    /* Order on mobile: year, name, images, sentence, tags, links. The text
+       column dissolves so its parts can sit around the images. */
+    #projects .row {
         gap: 1rem;
+        margin: 4rem auto;
+        text-align: center;
+    }
+
+    .text-col {
+        display: contents;
+    }
+
+    .project-years { order: 1; margin-bottom: -0.6rem; }
+    .text-col h2 { order: 2; }
+    .image-col { order: 3; }
+    .text-col p { order: 4; }
+    .project-tags { order: 5; margin-bottom: 0; }
+    .project-links { order: 6; }
+
+    .image-col:empty {
+        display: none;
     }
 
     .text-col h2 {

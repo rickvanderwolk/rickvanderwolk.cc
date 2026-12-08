@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Dynamic Background - Groeilijn</title>
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #f3efe6; }
+        canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: crosshair; }
+        #info {
+            position: fixed; left: 0.75rem; bottom: 0.75rem;
+            font: 0.875rem/1.4 ui-monospace, Menlo, monospace;
+            color: #2a2018; background: rgba(243, 239, 230, 0.85);
+            padding: 0.25rem 0.5rem; border: 0; border-radius: 0.25rem;
+            cursor: pointer; user-select: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="c"></canvas>
+    <button id="info" title="klik: snelheid · spatie: pauze · pijl omhoog/omlaag: snelheid"></button>
+
+    <script>
+        // ====================== CONFIG (tunen kan hier) ======================
+        const LAT = 51.79;             // Ravenstein, graden noorderbreedte
+        const SPEEDS = [1, 5, 20, 80]; // dagen per seconde (versnelde proef)
+        const REST = 5;                // rustlengte van een nieuw lijnstukje, in pixels
+        const SPLIT = 7.5;             // langer dan dit: het stukje deelt zich in tweeën
+        const GROWTH = 0.02;           // groei per dag bij 12 uur daglicht (deel van de lengte)
+        const REPEL = 12;              // binnen deze afstand duwen lijnen elkaar weg
+        const CROWDED = 5;             // zoveel punten dichtbij: geen ruimte meer om te groeien
+        const MAX_NODES = 20000;
+        const STEPS = 2;               // rekenstappen per beeld
+
+        // ====================== Tijd en daglengte ======================
+        // De lijn wordt elke dag een stukje langer, evenredig met de daglengte
+        // van die datum op de breedtegraad hierboven (astronomisch berekend).
+        const startDate = new Date();
+        startDate.setHours(12, 0, 0, 0);
+
+        function dateOfDay(n) {
+            const d = new Date(startDate);
+            d.setDate(d.getDate() + n);
+            return d;
+        }
+
+        function daylightHours(date) {
+            const start = Date.UTC(date.getFullYear(), 0, 0);
+            const now = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+            const dayOfYear = Math.round((now - start) / 86400000);
+            const decl = 23.44 * Math.PI / 180 * Math.sin(2 * Math.PI * (284 + dayOfYear) / 365);
+            const cosOmega = -Math.tan(LAT * Math.PI / 180) * Math.tan(decl);
+            const omega = Math.acos(Math.max(-1, Math.min(1, cosOmega)));
+            return 2 * omega * 180 / Math.PI / 15;
+        }
+
+        let day = 0;
+        let speedIndex = 1;
+        let paused = false;
+        let acc = 0;
+
+        // ====================== Lijnen ======================
+        // Een lijn is een rij punten. Begin en eind liggen vast waar ze getekend
+        // zijn; alles ertussen wordt langer en moet dus gaan plooien. De kleine
+        // oneffenheden van de hand bepalen waar de plooien komen.
+        // x, y: punten · rest[i]: rustlengte van het stukje tussen punt i en i+1
+        // trace: de lijn zoals hij getekend is
+        const lines = [];
+        let nodeCount = 0;
+
+        function addLine(points) {
+            // opnieuw bemonsteren op gelijke afstand
+            const x = [points[0][0]], y = [points[0][1]];
+            let px = points[0][0], py = points[0][1];
+            for (let i = 1; i < points.length; i++) {
+                let dx = points[i][0] - px, dy = points[i][1] - py;
+                let d = Math.hypot(dx, dy);
+                while (d >= REST) {
+                    px += dx / d * REST; py += dy / d * REST;
+                    x.push(px); y.push(py);
+                    dx = points[i][0] - px; dy = points[i][1] - py;
+                    d = Math.hypot(dx, dy);
+                }
+            }
+            if (x.length < 3) return;
+            const rest = new Array(x.length - 1).fill(REST);
+            lines.push({ x, y, rest, trace: points });
+            nodeCount += x.length;
+        }
+
+        // Eén dag groei: elk stukje dat nog ruimte om zich heen heeft wordt langer.
+        function growDay() {
+            const factor = 1 + GROWTH * daylightHours(dateOfDay(day)) / 12;
+            for (const line of lines) {
+                const { x, y, rest, crowd } = line;
+                const nx = [x[0]], ny = [y[0]], nrest = [];
+                for (let i = 0; i < rest.length; i++) {
+                    let r = rest[i];
+                    const free = !crowd || (crowd[i] + crowd[i + 1]) / 2 < CROWDED;
+                    if (free && nodeCount < MAX_NODES) r *= factor;
+                    if (r > SPLIT) {
+                        nx.push((x[i] + x[i + 1]) / 2); ny.push((y[i] + y[i + 1]) / 2);
+                        nrest.push(r / 2, r / 2);
+                        nodeCount++;
+                    } else {
+                        nrest.push(r);
+                    }
+                    nx.push(x[i + 1]); ny.push(y[i + 1]);
+                }
+                line.x = nx; line.y = ny; line.rest = nrest; line.crowd = null;
+            }
+        }
+
+        // ====================== Krachten ======================
+        let gridW = 0, gridH = 0, cells = [];
+
+        function relax() {
+            const W = window.innerWidth, H = window.innerHeight;
+            const gw = Math.ceil(W / REPEL) + 1, gh = Math.ceil(H / REPEL) + 1;
+            if (gw !== gridW || gh !== gridH) {
+                gridW = gw; gridH = gh;
+                cells = Array.from({ length: gw * gh }, () => []);
+            }
+            for (const c of cells) c.length = 0;
+            // cel-inhoud: lijnnummer en puntnummer om en om
+            for (let l = 0; l < lines.length; l++) {
+                const { x, y } = lines[l];
+                for (let i = 0; i < x.length; i++) {
+                    const cx = Math.max(0, Math.min(gw - 1, Math.floor(x[i] / REPEL)));
+                    const cy = Math.max(0, Math.min(gh - 1, Math.floor(y[i] / REPEL)));
+                    cells[cy * gw + cx].push(l, i);
+                }
+            }
+
+            for (let l = 0; l < lines.length; l++) {
+                const line = lines[l];
+                const { x, y, rest } = line;
+                const n = x.length;
+                const mx = new Float32Array(n), my = new Float32Array(n);
+                const crowd = new Uint8Array(n); // aantal punten van elders binnen bereik
+
+                for (let i = 0; i < n; i++) {
+                    // veren naar de buren
+                    if (i > 0) {
+                        const dx = x[i - 1] - x[i], dy = y[i - 1] - y[i];
+                        const d = Math.hypot(dx, dy) || 1e-6;
+                        const f = (d - rest[i - 1]) / d * 0.25;
+                        mx[i] += dx * f; my[i] += dy * f;
+                    }
+                    if (i < n - 1) {
+                        const dx = x[i + 1] - x[i], dy = y[i + 1] - y[i];
+                        const d = Math.hypot(dx, dy) || 1e-6;
+                        const f = (d - rest[i]) / d * 0.25;
+                        mx[i] += dx * f; my[i] += dy * f;
+                    }
+                    // glad houden: een beetje naar het midden van de buren
+                    if (i > 0 && i < n - 1) {
+                        mx[i] += ((x[i - 1] + x[i + 1]) / 2 - x[i]) * 0.06;
+                        my[i] += ((y[i - 1] + y[i + 1]) / 2 - y[i]) * 0.06;
+                    }
+                    // afstoting door alles wat dichtbij ligt
+                    const cx = Math.max(0, Math.min(gw - 1, Math.floor(x[i] / REPEL)));
+                    const cy = Math.max(0, Math.min(gh - 1, Math.floor(y[i] / REPEL)));
+                    for (let gy = Math.max(0, cy - 1); gy <= Math.min(gh - 1, cy + 1); gy++) {
+                        for (let gx = Math.max(0, cx - 1); gx <= Math.min(gw - 1, cx + 1); gx++) {
+                            const cell = cells[gy * gw + gx];
+                            for (let k = 0; k < cell.length; k += 2) {
+                                const ol = cell[k], oi = cell[k + 1];
+                                if (ol === l && Math.abs(oi - i) <= 3) continue;
+                                const other = lines[ol];
+                                const dx = x[i] - other.x[oi], dy = y[i] - other.y[oi];
+                                const d2 = dx * dx + dy * dy;
+                                if (d2 >= REPEL * REPEL || d2 === 0) continue;
+                                const d = Math.sqrt(d2);
+                                crowd[i]++;
+                                const f = (1 - d / REPEL) * 0.6 / d;
+                                mx[i] += dx * f; my[i] += dy * f;
+                            }
+                        }
+                    }
+                }
+                line.mx = mx; line.my = my; line.crowd = crowd;
+            }
+
+            // verplaatsen; begin en eind blijven liggen, alles blijft binnen beeld
+            for (const line of lines) {
+                const { x, y, mx, my } = line;
+                for (let i = 1; i < x.length - 1; i++) {
+                    const m = Math.hypot(mx[i], my[i]);
+                    const s = m > 1.5 ? 1.5 / m : 1;
+                    x[i] = Math.max(2, Math.min(W - 2, x[i] + mx[i] * s));
+                    y[i] = Math.max(2, Math.min(H - 2, y[i] + my[i] * s));
+                }
+            }
+        }
+
+        // ====================== Beeld ======================
+        const canvas = document.getElementById('c');
+        const info = document.getElementById('info');
+        const ctx = canvas.getContext('2d');
+        let dpr = 1;
+
+        function resize() {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = Math.round(window.innerWidth * dpr);
+            canvas.height = Math.round(window.innerHeight * dpr);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function render() {
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.fillStyle = '#f3efe6';
+            ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+
+            // de lijnen zoals ze getekend zijn
+            ctx.strokeStyle = '#c9b48f';
+            ctx.lineWidth = 5;
+            for (const line of lines) {
+                ctx.beginPath();
+                ctx.moveTo(line.trace[0][0], line.trace[0][1]);
+                for (const p of line.trace) ctx.lineTo(p[0], p[1]);
+                ctx.stroke();
+            }
+
+            // de lijnen zoals ze nu zijn
+            ctx.strokeStyle = '#1c1611';
+            ctx.lineWidth = 2;
+            for (const line of lines) {
+                const { x, y } = line;
+                ctx.beginPath();
+                ctx.moveTo(x[0], y[0]);
+                for (let i = 1; i < x.length - 1; i++) {
+                    ctx.quadraticCurveTo(x[i], y[i], (x[i] + x[i + 1]) / 2, (y[i] + y[i + 1]) / 2);
+                }
+                ctx.lineTo(x[x.length - 1], y[y.length - 1]);
+                ctx.stroke();
+            }
+
+            // vaste begin- en eindpunten
+            ctx.fillStyle = '#1c1611';
+            for (const line of lines) {
+                for (const i of [0, line.x.length - 1]) {
+                    ctx.beginPath();
+                    ctx.arc(line.x[i], line.y[i], 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // de lijn die nu getekend wordt
+            if (drawing && drawing.length > 1) {
+                ctx.strokeStyle = '#1c1611';
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(drawing[0][0], drawing[0][1]);
+                for (const p of drawing) ctx.lineTo(p[0], p[1]);
+                ctx.stroke();
+            }
+        }
+
+        function updateInfo() {
+            const date = dateOfDay(day).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
+            const speed = paused ? 'pauze' : SPEEDS[speedIndex] + ' dagen/s';
+            info.textContent = date + ' · dag ' + day + ' · ' + speed;
+        }
+
+        // ====================== Loop ======================
+        let last = performance.now();
+        function frame(t) {
+            const dt = Math.min(0.1, (t - last) / 1000);
+            last = t;
+
+            if (!paused && lines.length > 0) {
+                acc += dt * SPEEDS[speedIndex];
+                let grew = false;
+                while (acc >= 1) {
+                    acc -= 1;
+                    day++;
+                    growDay();
+                    grew = true;
+                }
+                if (grew) updateInfo();
+                for (let i = 0; i < STEPS; i++) relax();
+            }
+
+            render();
+            requestAnimationFrame(frame);
+        }
+
+        // ====================== Input ======================
+        let drawing = null;
+
+        canvas.addEventListener('pointerdown', (e) => {
+            canvas.setPointerCapture(e.pointerId);
+            drawing = [[e.clientX, e.clientY]];
+        });
+        canvas.addEventListener('pointermove', (e) => {
+            if (drawing) drawing.push([e.clientX, e.clientY]);
+        });
+        const endStroke = () => {
+            if (drawing) addLine(drawing);
+            drawing = null;
+        };
+        canvas.addEventListener('pointerup', endStroke);
+        canvas.addEventListener('pointercancel', endStroke);
+
+        info.addEventListener('click', () => {
+            speedIndex = (speedIndex + 1) % SPEEDS.length;
+            updateInfo();
+        });
+        window.addEventListener('keydown', (e) => {
+            if (e.key === ' ') { paused = !paused; e.preventDefault(); }
+            else if (e.key === 'ArrowUp') speedIndex = Math.min(SPEEDS.length - 1, speedIndex + 1);
+            else if (e.key === 'ArrowDown') speedIndex = Math.max(0, speedIndex - 1);
+            else return;
+            updateInfo();
+        });
+
+        updateInfo();
+        requestAnimationFrame(frame);
+    </script>
+</body>
+</html>

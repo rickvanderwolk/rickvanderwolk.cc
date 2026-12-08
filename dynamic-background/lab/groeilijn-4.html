@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Dynamic Background - Groeilijn 4</title>
+    <style>
+        html, body { margin: 0; height: 100%; overflow: hidden; background: #f3efe6; }
+        canvas { display: block; width: 100vw; height: 100vh; touch-action: none; cursor: crosshair; }
+        #info, #color {
+            position: fixed; left: 0.75rem; bottom: 0.75rem;
+            font: 0.875rem/1.4 ui-monospace, Menlo, monospace;
+            color: #2a2018; background: rgba(243, 239, 230, 0.85);
+            padding: 0.25rem 0.5rem; border: 0; border-radius: 0.25rem;
+            cursor: pointer; user-select: none;
+        }
+        #color { left: auto; right: 0.75rem; }
+    </style>
+</head>
+<body>
+    <canvas id="c"></canvas>
+    <button id="info" title="klik: snelheid · spatie: pauze · pijl omhoog/omlaag: snelheid"></button>
+    <button id="color" title="elke lijn een eigen kleur, in volgorde van tekenen (toets k)">kleur</button>
+
+    <script>
+        // ====================== CONFIG (tunen kan hier) ======================
+        const LAT = 51.79;             // Ravenstein, graden noorderbreedte
+        const LON = 5.65;              // en oosterlengte
+        const YEARS_BACK = 5;          // de proef speelt de afgelopen jaren af, met het weer van toen
+        const BASE_TEMP = 5;           // onder deze daggemiddelde temperatuur (°C) geen groei
+        const WARMTH = 0.016;          // groei per graad boven BASE_TEMP, per dag (deel van de lengte)
+        const WIND = 0.004;            // duw per km/u wind, in pixels per rekenstap
+        const SPEEDS = [1, 5, 20, 80]; // dagen per seconde (versnelde proef)
+        const REST = 5;                // rustlengte van een nieuw lijnstukje, in pixels
+        const SPLIT = 7.5;             // langer dan dit: het stukje deelt zich in tweeën
+        const SEASON = 0.75;           // krimp per uur dat de dag korter wordt (deel van de lengte)
+        const MERGE = 4.5;             // twee stukjes samen korter dan dit: ze worden er weer één
+        const ANCHOR = 0.02;           // hoe sterk getekende punten naar hun plek terug willen
+        const REPEL = 12;              // binnen deze afstand duwen lijnen elkaar weg
+        const CROWDED = 5;             // zoveel punten dichtbij: geen ruimte meer om te groeien
+        const MAX_NODES = 40000;
+        const STEPS = 2;               // rekenstappen per beeld
+        const INK = '#1c1611';
+        const INKS = ['#1f4e8c', '#a3301f', '#2f6b3a', '#7a4a00', '#6a2c7a']; // per lijn, in volgorde van tekenen
+
+        // ====================== Tijd en daglengte ======================
+        // De daglengte (astronomisch berekend) bepaalt het seizoen: de lijn groeit
+        // zolang de dagen lengen, van 21 december tot 21 juni, en krimpt zolang ze
+        // korten. Het gemeten weer van die dag bepaalt hoeveel en waarheen: groei
+        // volgt de temperatuur boven BASE_TEMP, en de wind duwt de lijn opzij.
+        const startDate = new Date();
+        startDate.setHours(12, 0, 0, 0);
+        startDate.setFullYear(startDate.getFullYear() - YEARS_BACK);
+
+        // ====================== Weer ======================
+        // Daggegevens uit het Open-Meteo-archief. Zonder gegevens loopt de tijd niet:
+        // er wordt niets verzonnen of aangevuld.
+        let weather = null;      // {temp, wind, dir}: per dag vanaf startDate
+        let weatherError = '';
+        let ended = false;       // de laatste dag met gegevens is bereikt
+        let windX = 0, windY = 0;
+
+        const isoDate = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+
+        async function loadWeather() {
+            const end = new Date();
+            end.setDate(end.getDate() - 7); // het archief loopt een paar dagen achter
+            const url = 'https://archive-api.open-meteo.com/v1/archive?latitude=' + LAT + '&longitude=' + LON
+                + '&start_date=' + isoDate(startDate) + '&end_date=' + isoDate(end)
+                + '&daily=temperature_2m_mean,wind_speed_10m_max,wind_direction_10m_dominant'
+                + '&wind_speed_unit=kmh&timezone=Europe%2FAmsterdam';
+            try {
+                const res = await fetch(url);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const daily = (await res.json()).daily;
+                setWeather(daily.temperature_2m_mean, daily.wind_speed_10m_max, daily.wind_direction_10m_dominant);
+            } catch (err) {
+                weatherError = err.message;
+            }
+            updateInfo();
+        }
+
+        // Gebruikt de gegevens tot de eerste dag waarvan iets ontbreekt.
+        function setWeather(temp, wind, dir) {
+            let n = 0;
+            while (n < temp.length && temp[n] != null && wind[n] != null && dir[n] != null) n++;
+            weather = { temp: temp.slice(0, n), wind: wind.slice(0, n), dir: dir.slice(0, n) };
+        }
+
+        function dateOfDay(n) {
+            const d = new Date(startDate);
+            d.setDate(d.getDate() + n);
+            return d;
+        }
+
+        function daylightHours(date) {
+            const start = Date.UTC(date.getFullYear(), 0, 0);
+            const now = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+            const dayOfYear = Math.round((now - start) / 86400000);
+            const decl = 23.44 * Math.PI / 180 * Math.sin(2 * Math.PI * (284 + dayOfYear) / 365);
+            const cosOmega = -Math.tan(LAT * Math.PI / 180) * Math.tan(decl);
+            const omega = Math.acos(Math.max(-1, Math.min(1, cosOmega)));
+            return 2 * omega * 180 / Math.PI / 15;
+        }
+
+        let day = 0;
+        let speedIndex = 1;
+        let paused = false;
+        let acc = 0;
+
+        // ====================== Lijnen ======================
+        // Een lijn is een rij punten. Begin en eind liggen vast waar ze getekend
+        // zijn; alles ertussen wordt langer en moet dus gaan plooien. De kleine
+        // oneffenheden van de hand bepalen waar de plooien komen.
+        // x, y: punten · rest[i]: rustlengte van het stukje tussen punt i en i+1
+        // ax, ay: de getekende plek van een punt (NaN voor punten die er later bij groeiden)
+        // trace: de lijn zoals hij getekend is
+        // Getekende punten verdwijnen niet bij het krimpen en worden zacht naar hun
+        // plek teruggetrokken: in de winter ligt de lijn weer ongeveer zoals getekend.
+        const lines = [];
+        let nodeCount = 0;
+
+        function addLine(points) {
+            // opnieuw bemonsteren op gelijke afstand
+            const x = [points[0][0]], y = [points[0][1]];
+            let px = points[0][0], py = points[0][1];
+            for (let i = 1; i < points.length; i++) {
+                let dx = points[i][0] - px, dy = points[i][1] - py;
+                let d = Math.hypot(dx, dy);
+                while (d >= REST) {
+                    px += dx / d * REST; py += dy / d * REST;
+                    x.push(px); y.push(py);
+                    dx = points[i][0] - px; dy = points[i][1] - py;
+                    d = Math.hypot(dx, dy);
+                }
+            }
+            if (x.length < 3) return;
+            const rest = new Array(x.length - 1).fill(REST);
+            lines.push({ x, y, rest, ax: x.slice(), ay: y.slice(), trace: points });
+            nodeCount += x.length;
+        }
+
+        let growing = true;
+
+        // Eén dag: lengen de dagen, dan wordt elk stukje met ruimte om zich heen
+        // langer naar de warmte van die dag; korten ze, dan wordt elk stukje korter.
+        function growDay() {
+            const change = daylightHours(dateOfDay(day)) - daylightHours(dateOfDay(day - 1));
+            growing = change > 0;
+            const factor = growing
+                ? 1 + WARMTH * Math.max(0, weather.temp[day] - BASE_TEMP)
+                : 1 + SEASON * change;
+
+            // windrichting is waar de wind vandaan komt, in graden vanaf het noorden
+            const from = weather.dir[day] * Math.PI / 180;
+            windX = -Math.sin(from) * weather.wind[day] * WIND;
+            windY = Math.cos(from) * weather.wind[day] * WIND;
+            for (const line of lines) {
+                const { x, y, rest, ax, ay, crowd } = line;
+
+                // langer of korter, en delen waar een stukje te lang wordt
+                let nx = [x[0]], ny = [y[0]], nax = [ax[0]], nay = [ay[0]], nrest = [];
+                for (let i = 0; i < rest.length; i++) {
+                    let r = rest[i];
+                    if (growing) {
+                        const free = !crowd || (crowd[i] + crowd[i + 1]) / 2 < CROWDED;
+                        if (free && nodeCount < MAX_NODES) r *= factor;
+                    } else {
+                        r *= factor;
+                        // tussen twee getekende punten niet korter dan getekend
+                        if (!isNaN(ax[i]) && !isNaN(ax[i + 1])) r = Math.max(REST, r);
+                    }
+                    if (r > SPLIT) {
+                        nx.push((x[i] + x[i + 1]) / 2); ny.push((y[i] + y[i + 1]) / 2);
+                        nax.push(NaN); nay.push(NaN);
+                        nrest.push(r / 2, r / 2);
+                        nodeCount++;
+                    } else {
+                        nrest.push(r);
+                    }
+                    nx.push(x[i + 1]); ny.push(y[i + 1]);
+                    nax.push(ax[i + 1]); nay.push(ay[i + 1]);
+                }
+
+                // bij krimpen: te korte stukjes samenvoegen (gegroeide punten verdwijnen)
+                if (!growing) {
+                    const n = nx.length;
+                    const mx = [nx[0]], my = [ny[0]], max = [nax[0]], may = [nay[0]], mrest = [];
+                    let carry = nrest[0];
+                    for (let j = 1; j < n; j++) {
+                        if (j < n - 1 && isNaN(nax[j]) && carry + nrest[j] < MERGE) {
+                            carry += nrest[j];
+                            nodeCount--;
+                            continue;
+                        }
+                        mx.push(nx[j]); my.push(ny[j]); max.push(nax[j]); may.push(nay[j]);
+                        mrest.push(carry);
+                        if (j < n - 1) carry = nrest[j];
+                    }
+                    nx = mx; ny = my; nax = max; nay = may; nrest = mrest;
+                }
+
+                line.x = nx; line.y = ny; line.ax = nax; line.ay = nay; line.rest = nrest; line.crowd = null;
+            }
+        }
+
+        // ====================== Krachten ======================
+        let gridW = 0, gridH = 0, cells = [];
+
+        function relax() {
+            const W = window.innerWidth, H = window.innerHeight;
+            const gw = Math.ceil(W / REPEL) + 1, gh = Math.ceil(H / REPEL) + 1;
+            if (gw !== gridW || gh !== gridH) {
+                gridW = gw; gridH = gh;
+                cells = Array.from({ length: gw * gh }, () => []);
+            }
+            for (const c of cells) c.length = 0;
+            // cel-inhoud: lijnnummer en puntnummer om en om
+            for (let l = 0; l < lines.length; l++) {
+                const { x, y } = lines[l];
+                for (let i = 0; i < x.length; i++) {
+                    const cx = Math.max(0, Math.min(gw - 1, Math.floor(x[i] / REPEL)));
+                    const cy = Math.max(0, Math.min(gh - 1, Math.floor(y[i] / REPEL)));
+                    cells[cy * gw + cx].push(l, i);
+                }
+            }
+
+            for (let l = 0; l < lines.length; l++) {
+                const line = lines[l];
+                const { x, y, rest, ax, ay } = line;
+                const n = x.length;
+                const mx = new Float32Array(n), my = new Float32Array(n);
+                const crowd = new Uint8Array(n); // aantal punten van elders binnen bereik
+
+                for (let i = 0; i < n; i++) {
+                    // wind
+                    mx[i] += windX; my[i] += windY;
+                    // veren naar de buren
+                    if (i > 0) {
+                        const dx = x[i - 1] - x[i], dy = y[i - 1] - y[i];
+                        const d = Math.hypot(dx, dy) || 1e-6;
+                        const f = (d - rest[i - 1]) / d * 0.25;
+                        mx[i] += dx * f; my[i] += dy * f;
+                    }
+                    if (i < n - 1) {
+                        const dx = x[i + 1] - x[i], dy = y[i + 1] - y[i];
+                        const d = Math.hypot(dx, dy) || 1e-6;
+                        const f = (d - rest[i]) / d * 0.25;
+                        mx[i] += dx * f; my[i] += dy * f;
+                    }
+                    // glad houden: een beetje naar het midden van de buren
+                    if (i > 0 && i < n - 1) {
+                        mx[i] += ((x[i - 1] + x[i + 1]) / 2 - x[i]) * 0.06;
+                        my[i] += ((y[i - 1] + y[i + 1]) / 2 - y[i]) * 0.06;
+                    }
+                    // getekende punten willen terug naar hun plek
+                    if (!isNaN(ax[i])) {
+                        mx[i] += (ax[i] - x[i]) * ANCHOR;
+                        my[i] += (ay[i] - y[i]) * ANCHOR;
+                    }
+                    // afstoting door alles wat dichtbij ligt
+                    const cx = Math.max(0, Math.min(gw - 1, Math.floor(x[i] / REPEL)));
+                    const cy = Math.max(0, Math.min(gh - 1, Math.floor(y[i] / REPEL)));
+                    for (let gy = Math.max(0, cy - 1); gy <= Math.min(gh - 1, cy + 1); gy++) {
+                        for (let gx = Math.max(0, cx - 1); gx <= Math.min(gw - 1, cx + 1); gx++) {
+                            const cell = cells[gy * gw + gx];
+                            for (let k = 0; k < cell.length; k += 2) {
+                                const ol = cell[k], oi = cell[k + 1];
+                                if (ol === l && Math.abs(oi - i) <= 3) continue;
+                                const other = lines[ol];
+                                const dx = x[i] - other.x[oi], dy = y[i] - other.y[oi];
+                                const d2 = dx * dx + dy * dy;
+                                if (d2 >= REPEL * REPEL || d2 === 0) continue;
+                                const d = Math.sqrt(d2);
+                                crowd[i]++;
+                                const f = (1 - d / REPEL) * 0.6 / d;
+                                mx[i] += dx * f; my[i] += dy * f;
+                            }
+                        }
+                    }
+                }
+                line.mx = mx; line.my = my; line.crowd = crowd;
+            }
+
+            // verplaatsen; begin en eind blijven liggen, alles blijft binnen beeld
+            for (const line of lines) {
+                const { x, y, mx, my } = line;
+                for (let i = 1; i < x.length - 1; i++) {
+                    const m = Math.hypot(mx[i], my[i]);
+                    const s = m > 1.5 ? 1.5 / m : 1;
+                    x[i] = Math.max(2, Math.min(W - 2, x[i] + mx[i] * s));
+                    y[i] = Math.max(2, Math.min(H - 2, y[i] + my[i] * s));
+                }
+            }
+        }
+
+        // ====================== Beeld ======================
+        const canvas = document.getElementById('c');
+        const info = document.getElementById('info');
+        const ctx = canvas.getContext('2d');
+        let dpr = 1;
+
+        function resize() {
+            dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = Math.round(window.innerWidth * dpr);
+            canvas.height = Math.round(window.innerHeight * dpr);
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        function render() {
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.fillStyle = '#f3efe6';
+            ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
+            ctx.lineJoin = 'round';
+            ctx.lineCap = 'round';
+
+            // de lijnen zoals ze getekend zijn
+            ctx.strokeStyle = '#c9b48f';
+            ctx.lineWidth = 5;
+            for (const line of lines) {
+                ctx.beginPath();
+                ctx.moveTo(line.trace[0][0], line.trace[0][1]);
+                for (const p of line.trace) ctx.lineTo(p[0], p[1]);
+                ctx.stroke();
+            }
+
+            // de lijnen zoals ze nu zijn
+            ctx.lineWidth = 2;
+            for (let l = 0; l < lines.length; l++) {
+                const line = lines[l];
+                const { x, y } = line;
+                ctx.strokeStyle = colored ? INKS[l % INKS.length] : INK;
+                ctx.beginPath();
+                ctx.moveTo(x[0], y[0]);
+                for (let i = 1; i < x.length - 1; i++) {
+                    ctx.quadraticCurveTo(x[i], y[i], (x[i] + x[i + 1]) / 2, (y[i] + y[i + 1]) / 2);
+                }
+                ctx.lineTo(x[x.length - 1], y[y.length - 1]);
+                ctx.stroke();
+            }
+
+            // vaste begin- en eindpunten
+            for (let l = 0; l < lines.length; l++) {
+                const line = lines[l];
+                ctx.fillStyle = colored ? INKS[l % INKS.length] : INK;
+                for (const i of [0, line.x.length - 1]) {
+                    ctx.beginPath();
+                    ctx.arc(line.x[i], line.y[i], 3.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // de lijn die nu getekend wordt
+            if (drawing && drawing.length > 1) {
+                ctx.strokeStyle = colored ? INKS[lines.length % INKS.length] : INK;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(drawing[0][0], drawing[0][1]);
+                for (const p of drawing) ctx.lineTo(p[0], p[1]);
+                ctx.stroke();
+            }
+        }
+
+        const COMPASS = ['N', 'NO', 'O', 'ZO', 'Z', 'ZW', 'W', 'NW'];
+
+        function updateInfo() {
+            if (weatherError) { info.textContent = 'geen weerdata (' + weatherError + '): de tijd loopt niet'; return; }
+            if (!weather) { info.textContent = 'weerdata laden…'; return; }
+            const date = dateOfDay(day).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
+            const speed = ended ? 'laatste dag met weerdata' : paused ? 'pauze' : SPEEDS[speedIndex] + ' dagen/s';
+            const temp = weather.temp[day].toLocaleString('nl-NL', { maximumFractionDigits: 1 }) + ' °C';
+            const wind = 'wind ' + COMPASS[Math.round(weather.dir[day] / 45) % 8] + ' ' + Math.round(weather.wind[day]) + ' km/u';
+            info.textContent = [date, growing ? 'groeit' : 'krimpt', temp, wind, speed].join(' · ');
+        }
+
+        // ====================== Loop ======================
+        let last = performance.now();
+        function frame(t) {
+            const dt = Math.min(0.1, (t - last) / 1000);
+            last = t;
+
+            if (!paused && !ended && weather && lines.length > 0) {
+                acc += dt * SPEEDS[speedIndex];
+                let grew = false;
+                while (acc >= 1 && !ended) {
+                    acc -= 1;
+                    day++;
+                    growDay();
+                    grew = true;
+                    ended = day >= weather.temp.length - 1;
+                }
+                if (grew) updateInfo();
+                for (let i = 0; i < (nodeCount > 20000 ? 1 : STEPS); i++) relax();
+            }
+
+            render();
+            requestAnimationFrame(frame);
+        }
+
+        // ====================== Input ======================
+        let drawing = null;
+        let colored = false;
+
+        canvas.addEventListener('pointerdown', (e) => {
+            canvas.setPointerCapture(e.pointerId);
+            drawing = [[e.clientX, e.clientY]];
+        });
+        canvas.addEventListener('pointermove', (e) => {
+            if (drawing) drawing.push([e.clientX, e.clientY]);
+        });
+        const endStroke = () => {
+            if (drawing) addLine(drawing);
+            drawing = null;
+        };
+        canvas.addEventListener('pointerup', endStroke);
+        canvas.addEventListener('pointercancel', endStroke);
+
+        const toggleColor = () => { colored = !colored; };
+        document.getElementById('color').addEventListener('click', toggleColor);
+
+        info.addEventListener('click', () => {
+            speedIndex = (speedIndex + 1) % SPEEDS.length;
+            updateInfo();
+        });
+        window.addEventListener('keydown', (e) => {
+            if (e.key === ' ') { paused = !paused; e.preventDefault(); }
+            else if (e.key === 'ArrowUp') speedIndex = Math.min(SPEEDS.length - 1, speedIndex + 1);
+            else if (e.key === 'ArrowDown') speedIndex = Math.max(0, speedIndex - 1);
+            else if (e.key === 'k') toggleColor();
+            else return;
+            updateInfo();
+        });
+
+        updateInfo();
+        loadWeather();
+        requestAnimationFrame(frame);
+    </script>
+</body>
+</html>

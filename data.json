@@ -47,18 +47,44 @@
         },
         {
             "title": "Flappy raaf",
-            "hidden": true,
             "years": "2026",
             "description": "Wat als een trampoline je controller is?",
             "source": "flappy-raaf",
-            "imageSource": "docs/avond.png",
-            "images": [],
+            "imageSource": [
+                "docs/trampoline.jpg",
+                "docs/spelen.png",
+                "docs/game-over.png",
+                "docs/sensor.jpg"
+            ],
+            "images": [
+                "assets/images/flappy-raaf-preview.jpg",
+                "assets/images/flappy-raaf-preview-2.png",
+                "assets/images/flappy-raaf-preview-3.png",
+                "assets/images/flappy-raaf-preview-4.jpg"
+            ],
             "liveUrl": "",
-            "codeUrl": "",
+            "codeUrl": "https://github.com/rickvanderwolk/flappy-raaf",
             "tags": [
                 "games"
             ],
-            "imageSizes": []
+            "imageSizes": [
+                [
+                    900,
+                    1200
+                ],
+                [
+                    1280,
+                    720
+                ],
+                [
+                    1280,
+                    720
+                ],
+                [
+                    900,
+                    1200
+                ]
+            ]
         },
         {
             "title": "Maas",

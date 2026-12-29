@@ -161,15 +161,14 @@ function buildProjectsHtml(array $projects): string
         }
         $color = getRandomColor();
         $title = stylizeHeading($project['title'], $color);
-        $tagsHtml = '<span class="project-tags">' . implode(', ', $project['tags']) . '</span>';
         $yearsHtml = !empty($project['years']) ? "<span class=\"project-years\">{$project['years']}</span>" : '';
 
         $linksHtml = '<div class="project-links">';
         if (!empty($project['liveUrl'])) {
-            $linksHtml .= "<a href=\"{$project['liveUrl']}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"project-link\">View live</a>";
+            $linksHtml .= "<a href=\"{$project['liveUrl']}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"project-link\">Bekijken</a>";
         }
         if (!empty($project['codeUrl'])) {
-            $linksHtml .= "<a href=\"{$project['codeUrl']}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"project-link\">View code</a>";
+            $linksHtml .= "<a href=\"{$project['codeUrl']}\" target=\"_blank\" rel=\"noopener noreferrer\" class=\"project-link\">Code</a>";
         }
         $linksHtml .= '</div>';
 
@@ -186,7 +185,7 @@ function buildProjectsHtml(array $projects): string
             foreach ($images as $i => $image) {
                 $size = $project['imageSizes'][$i] ?? null;
                 $dims = $size ? " width=\"{$size[0]}\" height=\"{$size[1]}\"" : '';
-                $alt = $count > 1 ? "{$plainTitle}, " . ($i + 1) . " of {$count}" : $plainTitle;
+                $alt = $count > 1 ? "{$plainTitle}, " . ($i + 1) . " van {$count}" : $plainTitle;
                 $img = "<img src=\"{$image}\" alt=\"{$alt}\"{$dims} loading=\"lazy\">";
                 $slides .= $imageLink
                     ? "<a class=\"slide\" href=\"{$imageLink}\" target=\"_blank\" rel=\"noopener noreferrer\">{$img}</a>"
@@ -200,8 +199,8 @@ function buildProjectsHtml(array $projects): string
                 $dots = str_repeat('<span class="dot"></span>', $count);
                 $inner = "<div class=\"carousel\">"
                     . "<div class=\"slides\" style=\"aspect-ratio: {$ratio}\">{$slides}</div>"
-                    . "<button type=\"button\" class=\"carousel-button prev\" aria-label=\"Previous image\">&#8249;</button>"
-                    . "<button type=\"button\" class=\"carousel-button next\" aria-label=\"Next image\">&#8250;</button>"
+                    . "<button type=\"button\" class=\"carousel-button prev\" aria-label=\"Vorige afbeelding\">&#8249;</button>"
+                    . "<button type=\"button\" class=\"carousel-button next\" aria-label=\"Volgende afbeelding\">&#8250;</button>"
                     . "<div class=\"dots\" aria-hidden=\"true\">{$dots}</div>"
                     . "</div>";
             }
@@ -212,7 +211,7 @@ function buildProjectsHtml(array $projects): string
 
         $projectsHtml .= "<div class=\"{$rowClass}\">
             {$imageHtml}
-            <div class=\"text-col\">{$yearsHtml}<h2>{$title}</h2><p>{$project['description']}</p>{$tagsHtml}{$linksHtml}</div>
+            <div class=\"text-col\">{$yearsHtml}<h2>{$title}</h2><p>{$project['description']}</p>{$linksHtml}</div>
         </div>";
     }
 

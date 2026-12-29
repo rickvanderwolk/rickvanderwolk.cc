@@ -14,12 +14,12 @@ $scrollbarSecondaryColor = getInvertedColor($scrollbarPrimaryColor);
 $trailColor = getRandomColor();
 
 ?><!DOCTYPE html>
-<html>
+<html lang="nl">
 <head>
     <meta charset="utf-8">
     <title>rickvanderwolk.cc</title>
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Hello world - This is my creative coding playground.">
+    <meta name="description" content="Hello world - Welkom in mijn digitale speeltuin.">
     <meta name="author" content="Rick van der Wolk">
     <link rel="stylesheet" href="/assets/css/main.css">
     <style>
@@ -40,9 +40,9 @@ $trailColor = getRandomColor();
         <?php echo $projectsHtml; ?>
 
         <div class="footer">
-            <p>Still here?</p>
+            <p>Ben je er nog?</p>
             <div class="footer-links">
-                <a href="https://github.com/rickvanderwolk" target="_blank" rel="noopener noreferrer" class="project-link">View more on GitHub</a>
+                <a href="https://github.com/rickvanderwolk" target="_blank" rel="noopener noreferrer" class="project-link">Meer op GitHub</a>
             </div>
         </div>
     </div>

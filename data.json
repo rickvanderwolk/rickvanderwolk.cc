@@ -248,14 +248,30 @@
             "years": "2025–2026",
             "description": "Een lichtorgel met geheugen.",
             "source": "organ",
-            "images": [],
+            "imageSource": [
+                "assets/preview.jpg",
+                "assets/trail.gif"
+            ],
+            "images": [
+                "assets/images/organ-preview.jpg",
+                "assets/images/organ-preview-2.gif"
+            ],
             "liveUrl": "",
             "codeUrl": "https://github.com/rickvanderwolk/organ",
             "tags": [
                 "audio",
                 "light"
             ],
-            "imageSizes": []
+            "imageSizes": [
+                [
+                    1200,
+                    900
+                ],
+                [
+                    720,
+                    302
+                ]
+            ]
         },
         {
             "title": "Living room",

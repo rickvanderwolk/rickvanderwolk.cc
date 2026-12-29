@@ -49,12 +49,12 @@
             "title": "Flappy raaf",
             "hidden": true,
             "years": "2026",
-            "description": "Jump on a trampoline and the raven on the screen flies along. A distance sensor under the mat measures each jump.",
+            "description": "Wat als een trampoline je controller is?",
             "source": "flappy-raaf",
             "imageSource": "docs/avond.png",
             "images": [],
             "liveUrl": "",
-            "codeUrl": "https://github.com/rickvanderwolk/flappy-raaf",
+            "codeUrl": "",
             "tags": [
                 "games"
             ],
@@ -203,8 +203,9 @@
         },
         {
             "title": "No video game",
+            "show": true,
             "years": "2026",
-            "description": "A video game without video.",
+            "description": "Een videogame zonder video.",
             "source": "no-video-game",
             "images": [],
             "liveUrl": "https://rickvanderwolk.github.io/no-video-game/",
@@ -217,8 +218,9 @@
         },
         {
             "title": "Organ",
+            "show": true,
             "years": "2025–2026",
-            "description": "Real-time audio visualizers on an LED strip: lava, spectrum and trail.",
+            "description": "Een lichtorgel met geheugen.",
             "source": "organ",
             "images": [],
             "liveUrl": "",
@@ -252,8 +254,9 @@
         },
         {
             "title": "LED runner",
+            "show": true,
             "years": "2025–2026",
-            "description": "An endless runner on an LED strip for one to four players with gamepads.",
+            "description": "Wat als je een spel maakt voor een scherm van één pixel hoog?",
             "source": "led-runner",
             "images": [],
             "liveUrl": "",

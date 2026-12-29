@@ -1,0 +1,1478 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>zandloper</title>
+<style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #efe9dd; }
+    canvas { display: block; }
+    canvas.running { cursor: none; }
+    #ui[hidden] { display: none; }
+    #ui button { position: fixed; display: flex; align-items: flex-end; justify-content: center; margin: 0; padding: 0 0 0.4rem;
+          font: 1.1rem/1.2 ui-monospace, Menlo, monospace; color: #1d1d1d; background: none; border: 0; border-radius: 0.4rem;
+          cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent; }
+    #ui button:hover, #ui button:focus-visible { background: rgba(29, 29, 29, 0.07); outline: none; }
+    #back { position: fixed; top: 0.75rem; left: 0.75rem; width: 2.75rem; height: 2.75rem; font: 1.4rem/1 ui-monospace, Menlo, monospace;
+          color: #1d1d1d; background: #efe9dd; border: 1px solid #1d1d1d; border-radius: 50%; cursor: pointer; transition: opacity 0.6s; }
+    #back.idle { opacity: 0; pointer-events: none; }
+    #back[hidden] { display: none; }
+    #hint, #debug { position: fixed; left: 0; right: 0; text-align: center; color: #1d1d1d;
+          font: 1rem/1.4 ui-monospace, Menlo, monospace; pointer-events: none; }
+    #hint { bottom: 4.4rem; }
+    #info { position: fixed; left: 0; right: 0; bottom: 0.9rem; text-align: center;
+          font: 1rem/1.2 ui-monospace, Menlo, monospace; color: #1d1d1d; pointer-events: none; }
+    #info strong { display: block; font-size: 1.15rem; margin-bottom: 0.2rem; }
+    #info[hidden] { display: none; }
+    #loop { position: fixed; left: 50%; bottom: 1.5rem; transform: translateX(-50%); display: flex; align-items: center; gap: 0.6rem;
+          min-height: 2.75rem; padding: 0 0.9rem; font: 1rem/1.2 ui-monospace, Menlo, monospace; color: #1d1d1d; cursor: pointer;
+          white-space: nowrap; border-radius: 0.4rem; }
+    #loop:hover { background: rgba(29, 29, 29, 0.07); }
+    #loop input { width: 1.25rem; height: 1.25rem; margin: 0; accent-color: #1d1d1d; }
+    #loop[hidden] { display: none; }
+    #debug { bottom: 6rem; white-space: pre; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="ui"></div>
+<button id="back" class="idle" aria-label="andere tijd kiezen" hidden>×</button>
+<label id="loop"><input type="checkbox" id="loopbox" checked> continu</label>
+<div id="info" hidden></div>
+<div id="hint" hidden>klik om te keren</div>
+<div id="debug" hidden></div>
+<script>
+// Hourglass: a figure moves a pile of sand from one side to the other with a bucket. When the
+// set time is up, the whole pile has been moved. Everything on screen is a pure function of the
+// elapsed real time (Date.now), so a reload or a background tab does not change the outcome.
+//
+// Flow: first a screen with one pile per fixed duration, drawn to the same scale. Picking a
+// pile starts the hourglass, filling the window. Escape or the × button returns to the piles.
+//
+// Every trip carries a nearly full bucket, so the sand is visible at every duration. A longer
+// duration has more sand per second to spare than a full bucket at a brisk pace would move, so
+// the figure first slows down (to SLOW seconds per trip) and then rests between trips, sitting
+// on the upturned bucket.
+//
+// The bucket is not always carried the same way: full it also goes on both hands above the
+// head or before the body; empty it also goes over the head, or is tossed up and caught
+// while walking. Which way is fixed by the trip number.
+// The figure has two arms: one carries the bucket, the other swings along while walking and
+// joins in where it helps (push-ups, the robot, panic, jumping, dancing, stretching).
+// A rest is mostly calm, but calm is not standing still: the figure sits, lies down, dozes
+// off and startles awake, lets sand run through its fingers, strolls up and down, throws a
+// pebble at the other pile, looks around or stretches, one after the other. About one rest
+// in two also has one showy thing. Some of those are picked more often than others,
+// and none is shown again while it is among the last four that were shown.
+// - sit: put the bucket down upside down and sit on it.
+// - hat: put the empty bucket over the head and stand like that.
+// - dance: step away from the pile and back, swinging the bucket (rests from 15 s).
+// - robot: move like a robot, the arm and the back snapping from one stiff pose to the next.
+// - panic: put the bucket down and run back and forth, waving both arms.
+// - jump: jump on the spot, swinging the bucket up.
+// - toss: throw the bucket up so it turns over once, and catch it.
+// - pushups: walk two steps, put the bucket down and do push-ups (rests from 30 s).
+// - stretch: stretch with the bucket high and the back hollow.
+// - shoe: sit on the bucket, take a shoe off and shake it out at arm's length.
+// - watch: look at the wrist, startle, and do the next trip at the fastest pace. Fixed by the
+//   trip number, always the last thing in a rest.
+// - lie: walk two steps away from the pile, sit on the bucket, slide to the ground and lean
+//   back against it (rests from a minute).
+// - pie: fill the bucket, turn it over on the ground, tap, lift. Always last, because the pie
+//   is the load of the next trip, which then starts by scooping it up.
+// On the way out the figure sometimes falls: the bucket flies ahead and lands on its side, the
+// sand lies on the path. The figure gets up, walks to the bucket, scoops the sand back in and
+// carries on. The time this takes comes off the rest after that trip. #r=fall makes every
+// trip one with a fall, #r=watch ends every rest with a look at the wrist.
+// The rest is not always taken at the pile: often the figure stops one or two steps before it
+// on the way back, and walks the last bit afterwards.
+// What happens in which rest is fixed by the trip number, so a reload shows the same thing.
+// #r= with one of these names in the address fills every rest with that one
+// thing, to look at it. #at=seconds holds the hourglass still at that moment of the run;
+// #from=seconds&to=seconds plays that part of the run over and over (used by overzicht.html).
+//
+// With "continu" the hourglass turns itself the moment it runs out and the figure
+// carries everything back, in the same time, again and again. Without it the figure sits down
+// at the end and a click turns the hourglass.
+//
+// The drawing is kept simple, but it has to add up:
+// - Sand is conserved: pile + bucket + other pile is always the whole amount.
+// - The bucket shows what it holds. Its sand lies level, and it holds no more than fits below
+//   its lowest rim at the current angle, so tipping is what makes the sand pour.
+// - A planted foot stays where it is; the body moves over it. Legs and arms have a fixed
+//   length and bend at the knee and the elbow.
+
+const TAN = 0.6;                                         // slope of the pile (angle of repose)
+const SAND = '#c8963e', INK = '#1d1d1d';
+const TIMES = [[60, '1 min'], [300, '5 min'], [900, '15 min'], [3600, '1 uur'], [86400, '24 uur']];
+const AMOUNT = 0.75, GAP = 4;                            // m² of sand for one minute, metres between the piles
+const PH = { load: 0.2, out: 0.3, tip: 0.2, back: 0.3 }; // fractions of the working part of one trip
+const FILL = 0.9, SLOW = 14;                             // share of the bucket used, slowest trip (s)
+const DOWN = 1.35, UP = 2.0;                             // seconds to sit down on the bucket and to get up with it
+const STEP = 0.8;                                        // seconds for one step during a rest
+const PIE = { lower: 1.0, flip: 0.35, tap: 1.0, lift: 0.9, grip: 1.0 };   // seconds per part of making a sand pie
+const FALL = { drop: 0.6, lie: 1.0, up: 1.2, walk: 1.2, bend: 0.5, push: 0.4, turn: 0.6, rise: 0.5 }, FALLT = 6.0, WATCH = 6.0;   // seconds
+const LIE = { slide: 1.2, recline: 1.0 }, RECLINE = 0.943;                // seconds, and how far the back leans (rad)
+
+// Figure, in metres.
+const LEG = 0.9, TORSO = 0.55, ARM = 0.37, STEPS = 6;
+
+// Bucket, relative to the hand that holds it at the middle of the rim, as
+// [rim, bottom, bottom, rim].
+const PAIL = [[-0.17, 0], [-0.14, -0.34], [0.14, -0.34], [0.17, 0]];
+const CARRY = 0.74, DIP = -1.3, POUR = 2.2;              // hand height when carrying, angles (rad)
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const ui = document.getElementById('ui');
+const hint = document.getElementById('hint');
+const debug = document.getElementById('debug');
+const back = document.getElementById('back');
+const loopLabel = document.getElementById('loop'), loopBox = document.getElementById('loopbox'), info = document.getElementById('info');
+
+let T = 60, startMs = Date.now(), dir = 1, loop = true, force = '', P = null, running = false;
+let W = 0, H = 0, scale = 1, groundY = 0;
+let always = '';                                         // #r=fall or #r=watch
+let span = null;                                         // #from=seconds&to=seconds plays that part of the run over and over
+let frozen = null;                                       // #at=seconds holds the hourglass still at that moment
+
+const clamp = v => Math.max(0, Math.min(1, v));
+const ss = v => { v = clamp(v); return v * v * (3 - 2 * v); };
+const lerp = (a, b, v) => a + (b - a) * v;
+const mix = (a, b, v) => [lerp(a[0], b[0], v), lerp(a[1], b[1], v)];
+// Turn a point clockwise by a.
+const rot = (p, a) => { const c = Math.cos(a), s = Math.sin(a); return [p[0] * c + p[1] * s, -p[0] * s + p[1] * c]; };
+
+function area(poly) {
+    let a = 0;
+    for (let i = 0; i < poly.length; i++) { const p = poly[i], q = poly[(i + 1) % poly.length]; a += p[0] * q[1] - q[0] * p[1]; }
+    return Math.abs(a) / 2;
+}
+// Part of a polygon at or below height y.
+function below(poly, y) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+        const p = poly[i], q = poly[(i + 1) % poly.length];
+        if (p[1] <= y) out.push(p);
+        if ((p[1] <= y) !== (q[1] <= y)) out.push([p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]), y]);
+    }
+    return out;
+}
+// An open container (shape as [rim, bottom, bottom, rim]) turned by angle a.
+const spillLevel = poly => Math.min(poly[0][1], poly[3][1]);
+function capacity(shape, a) {
+    const poly = shape.map(p => rot(p, a));
+    return area(below(poly, spillLevel(poly)));
+}
+// Sand of amount A lying level in the container; returns the outline of the sand.
+function contents(shape, a, A) {
+    const poly = shape.map(p => rot(p, a));
+    let lo = Math.min(...poly.map(p => p[1])), hi = spillLevel(poly);
+    if (A <= 0 || hi <= lo) return [];
+    if (area(below(poly, hi)) <= A) return below(poly, hi);
+    for (let n = 0; n < 30; n++) { const mid = (lo + hi) / 2; if (area(below(poly, mid)) < A) lo = mid; else hi = mid; }
+    return below(poly, hi);
+}
+
+// Units are metres; sand amounts are areas (m²) in this side view.
+function makePlan(T) {
+    const p = {};
+    p.total = AMOUNT * Math.pow(Math.max(T, 10) / 60, 0.35);
+    p.N = Math.max(1, Math.ceil(p.total / (FILL * capacity(PAIL, 0)) - 1e-9));
+    p.load = p.total / p.N;
+    // One trip is work (load, walk out, tip, walk back) followed by rest. The last trip ends
+    // after tipping, so the whole run is N - 1 full trips plus one without walk back and rest.
+    p.work = Math.min(SLOW, T / (p.N - PH.back));
+    p.rest = p.N > 1 ? Math.max(0, (T - p.work * (1 - PH.back)) / (p.N - 1) - p.work) : 0;
+    p.slot = p.work + p.rest;
+    // Not every trip goes at the same pace: one is brisk, the next one dawdles. With rests a
+    // slower trip leaves a shorter rest, so every trip still starts on time. Without rests the
+    // paces are scaled so that together they fill the time exactly.
+    // hurry[k]: the rest after trip k ends with a look at the wrist, and trip k + 1 is done at
+    // the fastest pace. falls[k]: the figure falls on the way out in trip k.
+    // spots[k]: how many steps before the pile the figure stops for the rest after trip k.
+    p.works = []; p.rests = []; p.starts = []; p.hurry = []; p.falls = []; p.spots = []; p.sides = []; p.outs = []; p.backs = [];
+    const roll = (k, salt) => { let h = Math.imul(k + salt, 0x85ebca6b); h ^= h >>> 15; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 13; return (h >>> 0) / 4294967296; };
+    for (let k = 0; k < p.N; k++) {
+        const last = k === p.N - 1, room = p.rest > 0 && !last;
+        p.hurry.push(room && p.rest >= WATCH + 6 && (always === 'watch' || roll(k, 31) < 0.15));
+        const pace = k > 0 && p.hurry[k - 1] ? 0.7 : last && p.rest > 0 ? 1 : 0.75 + 0.7 * roll(k, 7);
+        let work = Math.min(p.work * pace, p.slot);
+        p.falls.push(room && work + FALLT <= p.slot - 3 && (always === 'fall' || roll(k, 53) < 0.08));
+        if (p.falls[k]) work += FALLT;
+        p.works.push(work);
+        p.sides.push(roll(k, 91) < 0.5 ? -1 : 1);
+        // How the bucket is carried out (full) and back (empty) in trip k.
+        const o = roll(k, 113), b = roll(k, 127);
+        p.outs.push(p.falls[k] ? 'side' : o < 0.5 ? 'side' : o < 0.75 ? 'high' : 'front');
+        p.backs.push(b < 0.4 ? 'side' : b < 0.7 ? 'hat' : 'toss');
+        const needsRoom = p.hurry[k] || force === 'throw' || force === 'pushups' || force === 'panic';
+        p.spots.push(!room || force === 'pie' || force === 'sift' ? 0 : needsRoom ? 1 + Math.floor(2 * roll(k, 71)) : Math.floor(3 * roll(k, 71)));
+    }
+    if (p.rest === 0) {
+        const sum = p.works.reduce((a, w, k) => a + w * (k === p.N - 1 ? 1 - PH.back : 1), 0);
+        p.works = p.works.map(w => w * T / sum);
+    }
+    for (let k = 0; k < p.N; k++) { if (p.spots[k] === 0) p.sides[k] = 1; else p.backs[k] = 'side'; }   // at the pile the bucket would stand in the sand
+    for (let k = 0, at = 0; k < p.N; k++) {
+        p.starts.push(at);
+        p.rests.push(p.rest > 0 && k < p.N - 1 ? p.slot - p.works[k] : 0);
+        at += p.works[k] + p.rests[k];
+    }
+    p.sits = p.rest >= DOWN + UP + 2;                    // long enough to sit down and get up again
+    // x0 and x1: where the figure stands to load and to unload, mirrored around the middle.
+    // Chosen so that no foot stands in a pile, the bucket reaches the sand and the sand that
+    // pours out lands on the other pile.
+    p.x0 = -GAP / 2 + 0.3;
+    p.x1 = -p.x0;
+    p.step = (p.x1 - p.x0) / STEPS;
+    p.stand = Math.sqrt(LEG * LEG - p.step * p.step / 4);   // hip height with both feet down
+    p.xa = p.x0 + p.step;                                // where the figure stands to make a sand pie
+    p.xp = p.xa + 0.5;                                   // where the pie stands
+    p.xl = p.x0 + 2 * p.step;                            // where the figure puts the bucket down to lie
+    p.maxH = Math.sqrt(p.total * TAN);
+    p.maxBase = 2 * p.maxH / TAN;
+    p.plans = []; p.recent = [];                                        // rest plans, worked out when first needed
+    return p;
+}
+
+// Feet of a body at x that walks in steps of length P.step, counted from P.x0. One foot stays
+// planted for a whole step while the other swings past it. Returns [x, y, x, y].
+function feet(x) {
+    const p = (x - P.x0) / P.step, n = Math.floor(p + 1e-6), f = clamp(p - n);
+    return [P.x0 + (n + 0.5) * P.step, 0, P.x0 + (n - 0.5 + 2 * f) * P.step, Math.sin(Math.PI * f) * 0.09];
+}
+
+// What the figure can do in a rest. min and max: seconds it takes; from: the shortest rest in
+// which it is on offer. Everything starts and ends standing at the pile with the bucket in hand.
+const ACTS = {
+    sit: { min: DOWN + UP + 2, max: 45, from: 0 },
+    hat: { min: 6.5, max: 14, from: 8 },
+    dance: { min: 3.6, max: 9, from: 15 },
+    stretch: { min: 3, max: 5, from: 0 },
+    look: { min: 5, max: 9, from: 0 },
+    doze: { min: DOWN + UP + 6, max: 60, from: 0 },
+    sift: { min: DOWN + UP + 5, max: 40, from: 0 },
+    stroll: { min: 8, max: 13, from: 0 },
+    throw: { min: 8.6, max: 12, from: 0 },
+    shoe: { min: DOWN + UP + 4, max: 12, from: 15 },
+    robot: { min: 5.5, max: 11, from: 8 },
+    panic: { min: 6.5, max: 10, from: 8 },
+    jump: { min: 3, max: 7, from: 8 },
+    toss: { min: 3.6, max: 9, from: 8 },
+    pushups: { min: 12, max: 25, from: 30 },
+    lie: { min: 14.5, max: 240, from: 60 },
+};
+// Seconds a sand pie takes before the figure sits down next to it.
+const pieWork = () => PH.load * P.work + STEP + PIE.lower + PIE.flip + PIE.tap + PIE.lift + PIE.grip;
+
+// How often each of the showy things is picked, relative to the others.
+const SHOWY = { dance: 3, jump: 3, toss: 3, hat: 2, shoe: 2, pushups: 2, pie: 2, robot: 1, panic: 1 };
+const SHOW = 1 / 2;                                      // share of the rests that have a showy thing
+
+// The row of things done in the rest after trip k, as [{ kind, dur }]; the durations add up
+// to the rest. A rest is calm: sitting, lying, looking around, stretching. About one rest in
+// two also has one showy thing, never one of the last four that were shown. Drawn from a
+// random sequence seeded with k, and worked out in order, so it is the same every time.
+function restPlan(k) {
+    while (P.plans.length <= k) P.plans.push(buildPlan(P.plans.length));
+    return P.plans[k];
+}
+function buildPlan(k) {
+    let seed = Math.imul(k + 1, 0x9e3779b1) | 0;
+    const rnd = () => {
+        seed = (seed + 0x6d2b79f5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const rest = P.rests[k], pieMin = pieWork() + DOWN + UP + 2;
+    if (!(rest > 0)) return [];
+    if (force) return [{ kind: (force === 'pie' ? rest >= pieMin : rest >= ACTS[force].min) ? force : 'stand', dur: rest }];
+    const watch = P.hurry[k] ? { kind: 'watch', dur: Math.min(WATCH, rest) } : null;
+    let room = rest - (watch ? watch.dur : 0);
+
+    // One showy thing, sometimes.
+    let show = null;
+    if (!watch && rnd() < SHOW) {
+        const fits = Object.keys(SHOWY).filter(a => !P.recent.includes(a) && (a === 'pie'
+            ? room >= 15 && room >= pieMin && P.spots[k] === 0 && !P.falls[k + 1]
+            : ACTS[a].from <= rest && ACTS[a].min <= room && ((a !== 'pushups' && a !== 'panic') || P.spots[k] > 0)));
+        let pick = rnd() * fits.reduce((sum, a) => sum + SHOWY[a], 0);
+        const kind = fits.find(a => (pick -= SHOWY[a]) < 0);
+        if (kind) {
+            const min = kind === 'pie' ? pieMin : ACTS[kind].min, max = kind === 'pie' ? pieMin + 25 : ACTS[kind].max;
+            show = { kind, dur: min + rnd() * (Math.min(max, room) - min) };
+            room -= show.dur;
+            P.recent.push(kind); if (P.recent.length > 4) P.recent.shift();
+        }
+    }
+
+    // The rest of the time is calm. First one or two short things, with a chance of a half
+    // each; then long things one after the other, never the same twice in a row, until the
+    // time is used up.
+    const calm = [], add = (kind, dur) => { calm.push({ kind, dur }); room -= dur; };
+    const pileLeft = P.total - (k + 1) * P.load;         // sand must be within reach to sift it
+    for (const kind of ['stretch', 'look', 'stroll', 'throw']) {
+        if (kind === 'throw' && P.spots[k] === 0) continue;
+        if (calm.length < (rest < 20 ? 1 : 2) && room >= ACTS[kind].min + ACTS.sit.min && rnd() < 0.5)
+            add(kind, ACTS[kind].min + rnd() * (Math.min(ACTS[kind].max, room - ACTS.sit.min) - ACTS[kind].min));
+    }
+    const cap = { sit: 22, doze: 25, sift: 25, lie: rest >= 300 ? 200 : 50, stroll: 12, look: 7 };
+    let last = '';
+    while (room >= ACTS.sit.min) {
+        const fits = ['sit', 'doze', 'sift', 'lie', rest >= 300 ? 'doze' : 'lie', 'stroll', 'stroll', 'look'].filter(a => a !== last && ACTS[a].min <= room &&
+            (a !== 'lie' || rest >= 25) && (a !== 'sift' || (P.spots[k] === 0 && pileLeft >= 0.04)));
+        if (!fits.length) break;
+        const kind = fits[Math.floor(rnd() * fits.length)];
+        let dur = Math.min(room, Math.max(ACTS[kind].min, cap[kind] * (0.4 + 0.6 * rnd())));
+        if (room - dur < ACTS.sit.min) dur = room;
+        add(kind, dur); last = kind;
+    }
+    if (room > 0 && calm.length) { calm[calm.length - 1].dur += room; room = 0; }
+    else if (room > 0 && show) { show.dur += room; room = 0; }
+    else if (room > 0) add('look', room);
+    // In a random order, with the showy thing somewhere between; a sand pie and the look at
+    // the wrist come last.
+    for (let n = calm.length - 1; n > 0; n--) { const m = Math.floor(rnd() * (n + 1)); [calm[n], calm[m]] = [calm[m], calm[n]]; }
+    // The same thing twice in a row becomes one longer one.
+    for (let n = calm.length - 1; n > 0; n--) if (calm[n].kind === calm[n - 1].kind) { calm[n - 1].dur += calm[n].dur; calm.splice(n, 1); }
+    if (show && show.kind !== 'pie') calm.splice(Math.floor(rnd() * (calm.length + 1)), 0, show);
+    if (show && show.kind === 'pie') calm.push(show);
+    if (watch) calm.push(watch);
+    return calm;
+}
+
+// Outline of a sand pie of amount A: the inside of the bucket, upside down, filled from the ground.
+function piePoly(A) {
+    const mould = PAIL.map(p => [p[0], -p[1]]);
+    let lo = 0, hi = -PAIL[1][1];
+    for (let n = 0; n < 30; n++) { const mid = (lo + hi) / 2; if (area(below(mould, mid)) < A) lo = mid; else hi = mid; }
+    return below(mould, hi);
+}
+
+// Bend and squat at x towards side, by r (0 = standing, 1 = low enough to reach the ground
+// ahead). Hip and back lead, so the arm can follow.
+function crouch(s, x, side, r) {
+    const lead = Math.min(1, 1.4 * r);
+    s.hip = mix([x, P.stand], [x + side * 0.2, 0.38], lead);
+    s.lean = side * 0.9 * lead;
+}
+
+// A deep squat at x towards side, by r, with the back fairly upright.
+function squat(s, x, side, r) {
+    s.hip = mix([x, P.stand], [x + side * 0.2, 0.38], r);
+    s.lean = side * 0.5 * r;
+}
+
+// Sitting on the upturned bucket that stands at x + side * 0.5, facing away from it.
+function seated(s, x, side) {
+    s.x = x; s.f = -side;
+    s.pail = { c: [x + side * 0.5, 0.02], a: Math.PI };
+    s.hip = [x + side * 0.5, 0.4];
+    s.lean = -side * 0.12;
+    s.hand = [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69];
+}
+
+// Sitting down, t seconds into DOWN: swing the bucket to the side while it turns over, let it
+// drop the last bit (it falls and bounces once), turn and drop onto it.
+function sitDown(s, t, x, side) {
+    const swing = 0.55, plop = 0.7, drop = [x + side * 0.5, 0.5], g = 9.81;
+    if (t >= DOWN) { seated(s, x, side); return; }
+    s.x = x; s.f = side;
+    const r = ss(t / swing), lead = Math.min(1, 1.5 * r);
+    s.hip = mix([x, P.stand], [x + side * 0.1, 0.75], lead);
+    s.lean = side * 0.7 * lead;
+    if (t < swing) {
+        // The hand slides from the rim to the side of the bucket while it turns.
+        const a = side * Math.PI * r, mid = mix([x, CARRY - 0.17], drop, r), o = rot([0, 0.17], a), h = rot([0, 0.17 * (1 - r)], a);
+        s.pail = { c: [mid[0] + o[0], mid[1] + o[1]], a }; s.hand = [mid[0] + h[0], mid[1] + h[1]];
+        return;
+    }
+    // Free fall from drop to the ground, then one small bounce.
+    const u = t - swing, land = Math.sqrt(2 * (drop[1] - 0.19) / g), v = 0.25 * g * land, b = u - land;
+    const y = u < land ? drop[1] - g * u * u / 2 : 0.19 + Math.max(0, v * b - g * b * b / 2);
+    s.pail = { c: [drop[0], y - 0.17], a: Math.PI };
+    const q = clamp((t - plop) / (DOWN - plop));
+    if (q > 0) {
+        s.f = -side;
+        s.hip = mix([x + side * 0.1, 0.75], [x + side * 0.5, 0.4], q * q);
+        s.lean = side * lerp(0.7, -0.12, ss(q));
+    }
+    const hang = [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69];
+    s.hand = mix(drop, hang, ss(u / 0.4));
+}
+
+// Getting up, t seconds into UP: lean forward and stand, turn, bend down to the bucket, and
+// straighten while it comes up and turns upright, the hand sliding from its bottom to the rim.
+function standUp(s, t, x, side) {
+    const rise = 0.6, bend = 0.75, low = [x + side * 0.12, 0.68];
+    if (t <= 0) { seated(s, x, side); return; }
+    s.x = x;
+    const stoop = r => { const lead = Math.min(1, 1.4 * r); s.hip = mix([x, P.stand], low, lead); s.lean = side * lead; };
+    const hang = () => [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69];
+    if (t < rise) {
+        const q = ss(t / rise);
+        s.f = -side;
+        s.pail = { c: [x + side * 0.5, 0.02], a: Math.PI };
+        s.hip = mix([x + side * 0.5, 0.4], [x, P.stand], q);
+        s.lean = -side * (lerp(0.12, 0, q) + 0.35 * Math.sin(Math.PI * q));
+        s.hand = hang();
+        return;
+    }
+    s.f = side;
+    if (t < rise + bend) {
+        const r = ss((t - rise) / bend);
+        s.pail = { c: [x + side * 0.5, 0.02], a: Math.PI };
+        s.hip = [x, P.stand]; s.lean = 0;
+        const from = hang();
+        stoop(r);
+        s.hand = mix(from, [x + side * 0.5, 0.36], r);
+        return;
+    }
+    const r = ss((t - rise - bend) / (UP - rise - bend)), a = side * Math.PI * (1 - r);
+    const c = [lerp(x + side * 0.5, x, r * r), lerp(0.02, CARRY, 1 - (1 - r) * (1 - r))], o = rot([0, -0.34 * (1 - r)], a);
+    stoop(1 - r);
+    s.pail = { c, a }; s.hand = [c[0] + o[0], c[1] + o[1]];
+}
+
+// Sitting for d seconds, v seconds in: down, a while on the bucket, up. While sitting the
+// figure rocks a little and now and then taps the foot in front.
+// Things done sitting on the bucket follow each other without getting up in between: joinIn
+// says the figure already sits when this one starts, joinOut that it stays seated after it.
+const SEATED = { sit: 1, doze: 1, sift: 1, shoe: 1 };
+let joinIn = false, joinOut = false;
+// seatSide: 1 = sitting with the face to the pile, -1 = with the back to it. Sifting sand and
+// the shoe are always done facing the pile.
+let seatSide = 1;
+const sideOf = kind => kind === 'sift' || kind === 'shoe' ? 1 : seatSide;
+const dn = () => joinIn ? 0 : DOWN, up = () => joinOut ? 0 : UP;
+function sit(s, v, d, x, side) {
+    if (v < dn()) { sitDown(s, v, x, side); return; }
+    if (v > d - up()) { standUp(s, v - (d - up()), x, side); return; }
+    seated(s, x, side);
+    const t = v - dn(), calm = ss(Math.min(t, d - up() - v) / 0.6);
+    s.lean += -side * 0.05 * Math.sin(2 * Math.PI * t / 5) * calm;
+    s.hand = [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69];
+    const tap = t % 7 > 4.5 ? 0.04 * Math.max(0, Math.sin(2 * Math.PI * (t % 7 - 4.5) / 0.5)) * calm : 0;
+    const ft = feet(x);
+    s.feet = side > 0 ? [ft[0], 0, ft[2], tap] : [ft[0], tap, ft[2], 0];
+}
+
+// Filling the bucket at the pile, p from 0 to 1: reach down with the bucket on its side, push
+// it into the pile and bring it upright.
+function dip(s, p) {
+    const r = p < 0.35 ? ss(p / 0.35) : p < 0.65 ? 1 : 1 - ss((p - 0.65) / 0.35);
+    s.angle = p < 0.35 ? DIP * ss(p / 0.35) : p < 0.65 ? DIP * (1 - ss((p - 0.35) / 0.3)) : 0;
+    s.hand = mix([s.x, CARRY], [s.x - 0.7, 0.42], r);
+    s.lean = -1.1 * Math.min(1, 1.3 * r);                // bend first, so the arm can follow
+    s.f = -1;
+    s.carried = p < 0.35 ? 0 : Math.min(P.load, capacity(PAIL, s.angle));
+}
+
+// Making a sand pie, v seconds into the d it takes. Ends standing at P.xa with the empty
+// bucket in hand and the pie in front.
+function pie(s, v, d) {
+    const xa = P.xa, xp = P.xp, mid = [xp, 0.19], fill = PH.load * P.work;
+    let t = v;
+    if (t < fill) { dip(s, t / fill); return; }
+    s.carried = P.load; s.f = 1;
+    t -= fill;
+    if (t < STEP) { s.x = lerp(P.x0, xa, t / STEP); s.hand = [s.x, CARRY]; return; }
+    t -= STEP; s.x = xa;
+    if (t < PIE.lower) {
+        // Down to just above the ground, the hand sliding from the rim to the side of the bucket.
+        const r = ss(t / PIE.lower), c = mix([xa, CARRY], [mid[0], mid[1] + 0.17], r);
+        squat(s, xa, 1, r);
+        s.pail = { c, a: 0 }; s.hand = [c[0], c[1] - 0.17 * r];
+        return;
+    }
+    t -= PIE.lower; squat(s, xa, 1, 1);
+    if (t < PIE.flip) {
+        // Turned over in place, around its middle. What no longer fits in the bucket is the pie.
+        const a = Math.PI * ss(t / PIE.flip), o = rot([0, 0.17], a);
+        s.pail = { c: [mid[0] + o[0], mid[1] + o[1]], a }; s.hand = mid;
+        s.carried = Math.min(P.load, capacity(PAIL, a)); s.pie = P.load - s.carried;
+        return;
+    }
+    t -= PIE.flip; s.carried = 0; s.pie = P.load;
+    if (t < PIE.tap) {
+        // The hand goes to the bottom of the bucket, now on top, and taps it twice.
+        const u = t / PIE.tap;
+        s.pail = { c: [xp, 0.02], a: Math.PI };
+        s.hand = [xp, u < 0.25 ? lerp(mid[1], 0.36, ss(u / 0.25)) : 0.36 + 0.1 * Math.abs(Math.sin(2 * Math.PI * (u - 0.25) / 0.75))];
+        return;
+    }
+    t -= PIE.tap;
+    if (t < PIE.lift) {
+        const c = [xp, lerp(0.02, 0.44, ss(t / PIE.lift))];
+        s.pail = { c, a: Math.PI }; s.hand = [c[0], c[1] + 0.34];
+        return;
+    }
+    t -= PIE.lift;
+    if (t < PIE.grip) {
+        // Back to carrying: the bucket turns upright while the hand slides from its bottom to the rim.
+        const r = ss(t / PIE.grip), a = Math.PI * (1 - r), c = mix([xp, 0.44], [xa, CARRY], r), o = rot([0, -0.34 * (1 - r)], a);
+        squat(s, xa, 1, 1 - r);
+        s.pail = { c, a }; s.hand = [c[0] + o[0], c[1] + o[1]];
+        return;
+    }
+    t -= PIE.grip;
+    // Sit on the bucket, facing the pie, for the rest of the time.
+    s.hip = null; s.lean = 0;
+    sit(s, t, d - (v - t), xa, -1);
+}
+
+// Start of the trip after a sand pie, p from 0 to 1: lay the bucket on its side before the
+// pie, push it over the pie and bring it upright.
+function pieScoop(s, p) {
+    const xa = P.xa, xp = P.xp;
+    const r = p < 0.35 ? ss(p / 0.35) : p < 0.65 ? 1 : 1 - ss((p - 0.65) / 0.35);
+    const q = p < 0.35 ? 0 : p < 0.65 ? ss((p - 0.35) / 0.3) : 1;
+    s.x = xa; s.f = 1;
+    squat(s, xa, 1, r);
+    s.angle = p < 0.35 ? -DIP * ss(p / 0.35) : -DIP * (1 - q);
+    s.hand = mix([xa, CARRY], mix([xp - 0.28, 0.22], [xp, 0.36], q), r);
+    s.carried = p < 0.35 ? 0 : Math.min(P.load, capacity(PAIL, s.angle));
+    s.pie = P.load - s.carried;
+}
+
+// Lying down, v seconds into the d it takes: two steps away from the pile, drop the bucket
+// upside down behind, turn the back to it and sink through the knees onto the ground, a hand
+// behind for support; stretch the legs, one knee up; lean back against the bucket with the
+// head on top of it. Getting up goes the same way back to standing, then the bucket is
+// picked up as after sitting.
+function lie(s, v, d) {
+    const x = P.xl, walk = 2 * STEP, drop = 0.7, pick = UP - 0.6, SQUAT = 0.8, LEGS = 0.7;
+    const TURN = 0.4, go = q => clamp((q - TURN) / (walk - TURN));
+    if (v < TURN) { s.x = P.x0; pivot(s, v / TURN, -1); return; }
+    if (v > d - TURN) { s.x = P.x0; pivot(s, (v - (d - TURN)) / TURN, -1); return; }
+    if (v < walk) { s.x = lerp(P.x0, x, go(v)); s.hand = [s.x, CARRY]; s.f = 1; return; }
+    if (v > d - walk) { s.x = lerp(P.x0, x, go(d - v)); s.hand = [s.x, CARRY]; s.f = -1; return; }
+    const t = v - walk, left = d - walk - v;
+    if (t < drop) { sitDown(s, t, x, 1); return; }
+    if (left < pick) { standUp(s, UP - left, x, 1); return; }
+    // On the way down this starts from the bent pose in which the bucket was dropped, on the
+    // way up it ends standing upright next to it.
+    const down = t - drop, up = left - pick, e = Math.min(down, up);
+    if (up < down) standUp(s, 0.6, x, 1); else sitDown(s, drop, x, 1);
+    const hip0 = s.hip, lean0 = s.lean, hand0 = s.hand, ft = feet(x);
+    // The bucket is still falling and bouncing when the figure starts to sink.
+    const falling = {};
+    if (t < DOWN) { sitDown(falling, t, x, 1); s.pail = falling.pail; } else s.pail = { c: [x + 0.5, 0.02], a: Math.PI };
+    const q = ss(e / SQUAT), a = ss((e - SQUAT) / LEGS), b = ss((e - SQUAT - LEGS) / LIE.recline);
+    s.x = x; s.f = -1;
+    s.hip = mix(hip0, [x - 0.12, 0.06], q);
+    s.knee = [1 - q, 0.3 + 0.7 * q];                    // the knees keep pointing the way they did while standing
+    s.feet = [lerp(ft[0], x - 0.57, a), 0, lerp(ft[2], x - 1.0, a), 0];
+    s.lean = lerp(lerp(lean0, -0.12, q), RECLINE, b);
+    s.hand = mix(mix(hand0, reach(s, [s.hip[0] + 0.3, 0.03]), q), reach(s, [s.hip[0] - 0.1, 0.05]), b);
+    s.hand2 = mix(freeHand(s), reach(s, [s.hip[0] - 0.42, 0.3]), a);   // the other hand rests on the raised knee
+    // Lying there, the raised knee sways a little.
+    const low = SQUAT + LEGS + LIE.recline;
+    if (e > low) s.feet[0] += 0.05 * Math.sin(2 * Math.PI * (e - low) / 6) * ss((e - low) / 1.5);
+}
+
+// The empty bucket over the head, v seconds into the d it takes: swing it up in front while
+// it turns over and the hand slides from the rim to the bottom, lower it onto the head, let
+// go. With enough time the figure then feels its way two steps away from the pile and two
+// steps back, the arm stretched out ahead. Taking it off is putting it on in reverse.
+function hat(s, v, d) {
+    const x = P.x0, up = 1.3, on = 0.3, go = 0.5, e = Math.min(v, d - v);
+    const top = P.stand + TORSO + 0.34;                  // top of the head, standing
+    s.f = 1;
+    if (e < up) {
+        const r = ss(e / up), a = Math.PI * r, c = [x + 0.38 * Math.sin(Math.PI * r), lerp(CARRY, top + 0.02, r)], o = rot([0, -0.34 * r], a);
+        s.pail = { c, a }; s.hand = [c[0] + o[0], c[1] + o[1]];
+        return;
+    }
+    const t = e - up, hold = d - 2 * (up + on + go), per = Math.min(1.1, hold / 4), w = v - (up + on + go) - (hold - 4 * per) / 2;
+    let reach = 0, way = 1;
+    if (hold >= 3.2 && w > 0 && w < 4 * per) {
+        const u = w / per;
+        // Two steps out, a moment standing while the arm swings over, two steps back.
+        s.x = x + 2 * P.step * clamp(Math.min(u, 4 - u) / 1.6);
+        way = Math.max(-1, Math.min(1, (2 - u) / 0.4));
+        reach = ss(Math.min(w, 4 * per - w) / 0.4);
+        s.f = u < 2 ? 1 : -1;
+        s.lean = 0.07 * Math.sin(Math.PI * u) * reach;
+    }
+    // The bucket rests with its bottom on the head and follows it.
+    const ft = feet(s.x), hy = Math.sqrt(LEG * LEG - (ft[0] - s.x) * (ft[0] - s.x));
+    const head = [s.x + Math.sin(s.lean) * (TORSO + 0.34), hy + Math.cos(s.lean) * (TORSO + 0.34)];
+    const c = [head[0], lerp(top + 0.02, head[1] - 0.34, ss(t / on))];
+    s.pail = { c, a: Math.PI };
+    const sx = s.x + Math.sin(s.lean) * TORSO, sy = hy + Math.cos(s.lean) * TORSO;
+    const hang = [sx, sy - 0.69], out = [sx + 0.62 * way, sy - 0.08 - 0.5 * (1 - Math.abs(way))];
+    s.hand = mix(mix([c[0], c[1] + 0.34], hang, ss((t - on) / go)), out, reach);
+    // Standing still: both hands on the hips, now and then rising on the toes.
+    const still = hold >= 3.2 ? (w < 0 ? -w : w - 4 * per) : Infinity, hips = ss((t - on - go) / 0.4) * ss(still / 0.4);
+    s.front = hips > 0;
+    s.hand = mix(s.hand, [s.x + 0.19, hy + 0.06], hips);
+    s.hand2 = mix(freeHand(s), [s.x - 0.19, hy + 0.06], hips);
+}
+
+// A dance, v seconds into the d it takes: one step away from the pile and one step back, as
+// often as fits. With every step the knees dip, the body sways and the bucket swings from
+// behind the hip to high in front.
+function dance(s, v, d) {
+    const n = Math.max(1, Math.floor(d / 0.9)), beat = d / (2 * n), t = Math.min(v, d - 1e-9);
+    const u = t / beat, i = Math.floor(u), away = i % 2 === 0, calm = ss(Math.min(t, n * 2 * beat - t) / 0.3);
+    const wave = Math.sin(Math.PI * u), swing = (0.5 + 1.2 * wave) * calm;
+    s.x = P.x0 + P.step * ss(away ? u - i : 1 - (u - i));
+    s.f = away ? 1 : -1;
+    s.lean = 0.22 * wave * calm;
+    const ft = feet(s.x);
+    s.hip = [s.x, Math.sqrt(LEG * LEG - (ft[0] - s.x) * (ft[0] - s.x)) - 0.1 * Math.abs(Math.sin(2 * Math.PI * u)) * calm];
+    const sx = s.x + Math.sin(s.lean) * TORSO, sy = s.hip[1] + Math.cos(s.lean) * TORSO;
+    s.hand = mix([s.x, CARRY], [sx + 0.7 * Math.sin(swing), sy - 0.7 * Math.cos(swing)], calm);
+    s.angle = -0.7 * swing;
+    s.hand2 = mix(freeHand(s), [sx - 0.62 * Math.sin(swing), sy - 0.62 * Math.cos(swing)], calm);
+}
+
+// Where the shoulder is for a standing figure at s.x with s.lean, and the hip that goes with it.
+function shoulder(s, drop = 0) {
+    const ft = feet(s.x), hy = Math.sqrt(LEG * LEG - (ft[0] - s.x) * (ft[0] - s.x)) - drop;
+    return { hip: [s.x, hy], at: [s.x + Math.sin(s.lean) * TORSO, hy + Math.cos(s.lean) * TORSO] };
+}
+
+// The robot, v seconds into the d it takes: every half second the arm, the back and the knees
+// snap to the next stiff pose and hold it. Now and then it turns around in one go.
+// A pose: hand relative to the shoulder (x forward, y up), lean, knee dip.
+const ROBOT = [[0, -0.66, 0, 0], [0.37, -0.37, 0, 0.06], [0.72, 0, 0, 0], [0.3, 0.42, 0, 0.06], [0, 0.72, 0, 0],
+               [0.3, 0.42, 0, 0.06], [0.72, 0, 0, 0], [0.37, -0.37, 0, 0.06], [0, -0.66, 0.45, 0], [0, -0.66, 0, 0.06]];
+function robot(s, v, d) {
+    const n = Math.floor(d / 0.5), beat = d / n, i = Math.floor(v / beat), q = ss((v - i * beat) / 0.16);
+    const pose = j => j <= 0 || j >= n - 1 ? ROBOT[0] : ROBOT[j % ROBOT.length];
+    const a = pose(i - 1), b = pose(i), p = a.map((val, j) => lerp(val, b[j], q));
+    s.f = Math.floor(Math.max(0, i - 1) / ROBOT.length) % 2 ? -1 : 1;   // turns while the arm hangs straight down
+    s.lean = s.f * p[2];
+    const sh = shoulder(s, p[3]);
+    s.hip = sh.hip;
+    s.hand = [sh.at[0] + s.f * p[0], sh.at[1] + p[1]];
+    // The other arm runs through the same poses in the opposite order, so both hang down
+    // at the moment of turning.
+    const back = j => pose(j) === ROBOT[0] ? ROBOT[0] : ROBOT[(ROBOT.length - j % ROBOT.length) % ROBOT.length];
+    const a2 = back(i - 1), b2 = back(i), p2 = a2.map((val, j) => lerp(val, b2[j], q));
+    s.hand2 = mix(freeHand(s), [sh.at[0] + s.f * p2[0], sh.at[1] + p2[1]], clamp(Math.min(v, d - v) / beat));
+}
+
+// Panic, v seconds into the d it takes: run three steps away from the pile and back, again
+// and again, leaning into it, the bucket held high and shaking.
+function panic(s, v, d) {
+    const e = Math.min(v, d - v);
+    if (e < BD) { bucketDown(s, e, P.x0); return; }
+    s.pail = { c: [P.x0 - 0.36, 0.34], a: 0 };
+    const w = v - BD, span = d - 2 * BD;
+    const leg = 0.48, n = Math.max(1, Math.floor((span - 0.6) / (2 * leg))), t = w - (span - n * 2 * leg) / 2;
+    const calm = ss(Math.min(w, span - w) / 0.3);
+    s.x = P.x0;
+    if (t > 0 && t < n * 2 * leg) {
+        const u = t / leg, i = Math.floor(u), away = i % 2 === 0;
+        s.x = P.x0 + 3 * P.step * (away ? u - i : 1 - (u - i));
+        s.f = away ? 1 : -1;
+        s.lean = s.f * 0.32 * Math.sin(Math.PI * (u - i));
+    } else s.f = t <= 0 ? 1 : -1;
+    // Both hands, empty, wave above the head.
+    const sh = shoulder(s);
+    s.hand = mix([sh.at[0], sh.at[1] - 0.69], [sh.at[0] + 0.14 + 0.12 * Math.sin(2 * Math.PI * w / 0.3), sh.at[1] + 0.68], calm);
+    s.hand2 = mix(freeHand(s), [sh.at[0] - 0.14 - 0.12 * Math.sin(2 * Math.PI * w / 0.3), sh.at[1] + 0.68], calm);
+}
+
+// Jumping on the spot, v seconds into the d it takes: bend the knees, jump (a free fall of
+// 0.4 s), land through the knees. The bucket swings up with every jump.
+function jump(s, v, d) {
+    const n = Math.max(1, Math.floor(d / 0.9)), per = d / n, t = Math.min(v, d - 1e-9), x = P.x0;
+    s.f = 1;
+    const a = t % per, air = a - 0.3, g = 9.81;
+    const y = air > 0 && air < 0.4 ? g * air * (0.4 - air) / 2 : 0;
+    const dipped = a < 0.3 ? 0.2 * Math.sin(Math.PI * a / 0.3) : a >= 0.7 && a < 0.9 ? 0.12 * Math.sin(Math.PI * (a - 0.7) / 0.2) : 0;
+    const ft = feet(x), r = air > 0 && air < 0.4 ? Math.sin(Math.PI * air / 0.4) : 0;
+    s.feet = [ft[0], y, ft[2], y];
+    s.hip = [x, P.stand + y - dipped];
+    s.hand = [x + 0.3 * r, CARRY + y - dipped + 0.5 * r];
+    s.angle = -0.4 * r;
+    s.hand2 = mix(freeHand(s), [x - 0.25, s.hip[1] + TORSO + 0.6], r);
+}
+
+// Tossing the bucket, v seconds into the d it takes: lift it, throw it straight up so that
+// it turns over once in the air (free fall), catch it by the rim, lower it.
+function toss(s, v, d) {
+    const lift = 0.3, air = 0.8, n = Math.max(1, Math.floor(d / 1.6)), per = d / n, t = Math.min(v, d - 1e-9), x = P.x0, g = 9.81;
+    s.f = 1;
+    const a = t % per, top = [x + 0.3, 1.3], fly = a - lift;
+    const up = a < lift ? ss(a / lift) : fly < air ? 1 : 1 - ss((fly - air) / lift);
+    s.lean = -0.1 * up;
+    s.hand = mix([x, CARRY], top, up);
+    if (fly > 0 && fly < air) {
+        const turn = -2 * Math.PI * fly / air, o = rot([0, 0.17], turn);
+        s.pail = { c: [top[0] + o[0], top[1] - 0.17 + g * fly * (air - fly) / 2 + o[1]], a: turn };
+        s.hand = [top[0], top[1] - 0.12 * Math.sin(Math.PI * fly / air)];
+    }
+}
+
+// Push-ups, v seconds into the d it takes: two steps away from the pile, turn and put the
+// bucket down behind, turn back, hand to the ground while the front foot steps back next to
+// the other, and then up and down. The second half is the first half in reverse.
+function pushups(s, v, d) {
+    const x = P.xl, walk = 2 * STEP, put = 0.8, rise = 0.5, drop = 0.9, lead = walk + put + rise + drop, e = Math.min(v, d - v);
+    const spot = [x - 0.36, 0.34], ground = [x + 0.98, 0.03], xf = x - P.step / 2;
+    const hang = () => [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69];
+    if (e < 0.4) { s.x = P.x0; pivot(s, v < d / 2 ? e / 0.4 : 1 - e / 0.4, -1); return; }
+    if (e < walk) { s.x = lerp(P.x0, x, clamp((e - 0.4) / (walk - 0.4))); s.hand = [s.x, CARRY]; s.f = v < d / 2 ? 1 : -1; return; }
+    s.x = x;
+    if (e < walk + put) {
+        const r = ss((e - walk) / put);
+        s.f = -1; crouch(s, x, -1, r); s.hand = mix([x, CARRY], reach(s, spot), r);
+        return;
+    }
+    s.pail = { c: spot, a: 0 };
+    if (e < walk + put + rise) {
+        const r = ss((e - walk - put) / rise);
+        s.f = -1; crouch(s, x, -1, 1 - r); s.hand = mix(spot, hang(), r);
+        return;
+    }
+    s.f = 1;
+    // Body angle above the ground: 0.52 rad with the arm stretched, 0.2 rad at the bottom.
+    const count = Math.max(1, Math.round((d - 2 * lead) / 1.1)), ph = (v - lead) / (d - 2 * lead);
+    const q = ss((e - walk - put - rise) / drop), deep = e < lead ? 0 : (1 - Math.cos(2 * Math.PI * count * ph)) / 2;
+    const th = lerp(0.52, 0.2, deep), plank = [xf + LEG * Math.cos(th), LEG * Math.sin(th)];   // legs straight
+    s.hip = mix([x, P.stand], plank, q);
+    s.lean = (Math.PI / 2 - th) * Math.min(1, 1.3 * q);
+    const step = ss((q - 0.4) / 0.5);
+    s.feet = [lerp(x + P.step / 2, xf, step), 0.08 * Math.sin(Math.PI * step), xf, 0];
+    // The hand goes for the ground as far as the arm reaches.
+    const sx = s.hip[0] + Math.sin(s.lean) * TORSO, sy = s.hip[1] + Math.cos(s.lean) * TORSO;
+    const far = Math.hypot(ground[0] - sx, ground[1] - sy), k = Math.min(1, 0.73 / far);
+    s.hand = mix([sx, sy - 0.69], [sx + (ground[0] - sx) * k, sy + (ground[1] - sy) * k], ss(2 * q));
+    s.hand2 = mix(freeHand(s), s.hand, ss(3 * q));
+}
+
+// Where the free hand is when nothing is asked of it: hanging from the shoulder, swinging
+// against the legs while walking.
+function freeHand(s) {
+    const ft = s.feet || feet(s.x), hip = s.hip || [s.x, Math.sqrt(LEG * LEG - (ft[0] - s.x) * (ft[0] - s.x))];
+    const sx = hip[0] + Math.sin(s.lean) * TORSO, sy = hip[1] + Math.cos(s.lean) * TORSO, len = 0.69;
+    // P.dx: a rest away from the pile is worked out as if at the pile and moved afterwards.
+    const p = (s.x + (P.dx || 0) - P.x0) / P.step, n = Math.floor(p + 1e-6), f = clamp(p - n);
+    // Straight down with both feet on the ground, out to the front or the back halfway a step.
+    let a = 0.45 * Math.sin(Math.PI * f) * (n % 2 === 0 ? 1 : -1);
+    // Near the ground the hand rests on it and the elbow bends.
+    return [sx + len * Math.sin(a), Math.max(0.04, sy - len * Math.cos(a))];
+}
+
+// The point nearest to target that the hand can reach from the shoulder, for a body with s.hip.
+function reach(s, target) {
+    const sx = s.hip[0] + Math.sin(s.lean) * TORSO, sy = s.hip[1] + Math.cos(s.lean) * TORSO;
+    const k = Math.min(1, 0.73 / Math.hypot(target[0] - sx, target[1] - sy));
+    return [sx + (target[0] - sx) * k, sy + (target[1] - sy) * k];
+}
+
+// Turning around on the spot, p from 0 to 1, starting out facing from: stop, sink a little
+// through the knees while the free arm comes out and the bucket swings across, and face the
+// other way.
+function pivot(s, p, from) {
+    const r = Math.sin(Math.PI * clamp(p)), ft = feet(s.x);
+    s.f = p < 0.5 ? from : -from;
+    s.lean = 0;
+    s.hip = [s.x, Math.sqrt(LEG * LEG - (ft[0] - s.x) * (ft[0] - s.x)) - 0.05 * r];
+    const sy = s.hip[1] + TORSO;
+    s.hand = [s.x + from * 0.12 * Math.cos(Math.PI * clamp(p)) * r, CARRY - 0.05 * r];
+    s.hand2 = mix([s.x, sy - 0.69], [s.x - from * 0.3 * Math.cos(Math.PI * clamp(p)), sy - 0.6], r);
+}
+
+// Standing and waiting, v seconds into the d it takes, so that standing still never looks
+// like being stuck: a hand on the hip while leaning back, tapping a foot while the bucket
+// swings a little, a hand above the eyes, and once in six a slow rub of the neck.
+function look(s, v, d) {
+    // With time for it the bucket is put down first, on the side away from the pile.
+    const free = d >= 2 * BD + 2.2, e = Math.min(v, d - v);
+    if (free && e < BD) { bucketDown(s, e, P.x0, 1, 0.52); return; }
+    const w = free ? v - BD : v, span = free ? d - 2 * BD : d;
+    const n = Math.max(1, Math.round(span / 2.6)), per = span / n, t = Math.min(w, span - 1e-9), i = Math.floor(t / per), a = t - i * per;
+    if (free) s.pail = { c: [P.x0 + 0.52, 0.34], a: 0 };
+    fidget(s, [0, 2, 3, 0, 2, 1][i % 6], a, ss(Math.min(a, per - a) / 0.5), free);
+}
+function fidget(s, kind, a, r, free, face = 1) {
+    s.f = face;
+    const hang = () => { const sh = shoulder(s); return [sh.at[0], sh.at[1] - 0.69]; };
+    if (kind === 0 && free) {
+        // Facing the viewer with a hand on either hip, elbows out.
+        s.front = r > 0;
+        s.hand = mix(hang(), [s.x + 0.19, P.stand + 0.06], r);
+        s.hand2 = mix(hang(), [s.x - 0.19, P.stand + 0.06], r);
+    } else if (kind === 0) {
+        s.lean = -0.1 * r;
+        s.hand2 = mix(freeHand(s), [s.x - 0.12, P.stand + 0.1], r);
+    } else if (kind === 1) {
+        s.lean = 0.05 * r;
+        const sh = shoulder(s);
+        // A slow rub of the back of the neck: the hand stays there and moves in a small circle.
+        s.hand2 = mix(freeHand(s), [sh.at[0] - 0.1 + 0.015 * Math.cos(2 * Math.PI * 1.3 * a), sh.at[1] + 0.2 + 0.015 * Math.sin(2 * Math.PI * 1.3 * a)], r);
+        if (free) s.hand = hang();
+    } else if (kind === 3) {
+        // A hand above the eyes, looking into the distance.
+        s.lean = -0.05 * r * face;
+        const sh = shoulder(s);
+        s.hand2 = mix(freeHand(s), [sh.at[0] + 0.17 * face, sh.at[1] + 0.3], r);
+        if (free) s.hand = hang();
+    } else {
+        const ft = feet(s.x);
+        s.feet = [ft[0], 0.05 * Math.max(0, Math.sin(2 * Math.PI * 2.5 * a)) * r, ft[2], 0];
+        s.hip = [s.x, Math.sqrt(LEG * LEG - (ft[0] - s.x) * (ft[0] - s.x))];
+        s.hand = free ? hang() : [s.x + 0.08 * Math.sin(2 * Math.PI * 1.2 * a) * r, CARRY];
+    }
+}
+
+// Stretching, v seconds into the d it takes: the bucket goes up high, the back hollows, and
+// back again.
+function stretch(s, v, d) {
+    // As many stretches as fit, each about three seconds.
+    const n = Math.max(1, Math.round(d / 3.2)), per = d / n, at = Math.min(v, d - 1e-9) % per, r = ss(Math.min(at, per - at) / 1.2);
+    s.f = 1; s.lean = -0.3 * r;
+    const sh = shoulder(s);
+    s.hip = sh.hip;
+    s.hand = mix([s.x, CARRY], [sh.at[0] - 0.12, sh.at[1] + 0.7], r);
+    s.hand2 = mix(freeHand(s), [sh.at[0] + 0.14, sh.at[1] + 0.7], r);
+}
+
+// A look at the wrist, v seconds into the d it takes: put the bucket down, hold the arm out
+// in front and tap on the wrist with the other hand, startle with a small jump, pick the bucket up.
+function watch(s, v, d) {
+    const x = P.x0, e = Math.min(v, d - v), g = 9.81;
+    if (e < BD) { bucketDown(s, e, x); return; }
+    s.x = x; s.f = 1; s.pail = { c: [x - 0.36, 0.34], a: 0 };
+    const t = v - BD, span = d - 2 * BD, jolt = span - 0.9, a = t - jolt;
+    const look = ss(t / 0.5) * (1 - ss(a / 0.2)), shock = ss(a / 0.15) * (1 - ss((a - 0.4) / 0.5));
+    const y = a > 0 && a < 0.3 ? g * a * (0.3 - a) / 2 : 0, ft = feet(x);
+    s.lean = 0.1 * look - 0.2 * shock;
+    s.feet = [ft[0], y, ft[2], y];
+    s.hip = [x, P.stand + y];
+    const sx = x + Math.sin(s.lean) * TORSO, sy = s.hip[1] + Math.cos(s.lean) * TORSO;
+    // The arm is held out in front, bent, wrist at chest height; the other hand taps on it.
+    const wrist = [sx + 0.46, sy - 0.1], tap = t > 0.7 && a < 0 ? 0.05 * Math.max(0, Math.sin(2 * Math.PI * 2 * (t - 0.7))) : 0;
+    s.hand = mix(mix([sx, sy - 0.69], wrist, look), [sx + 0.3, sy + 0.5], shock);
+    s.hand2 = mix(mix([sx, sy - 0.69], [wrist[0] - 0.05, wrist[1] + 0.03 + tap], ss((t - 0.4) / 0.3) * (1 - ss(a / 0.2))), [sx - 0.3, sy + 0.5], shock);
+}
+
+// Sand in the shoe, v seconds into the d it takes: sit on the bucket, pull the near foot up,
+// take the shoe off, hold it out in front upside down and shake the sand out, put it on again.
+function shoe(s, v, d) {
+    const x = P.x0;
+    sit(s, v, d, x, 1);
+    if (v < dn() || v > d - up()) return;
+    const t = v - dn(), e = Math.min(t, d - up() - v), a = ss((e - 0.3) / 0.6), b = ss((e - 1.0) / 0.5), c = ss((e - 1.5) / 0.3);
+    const ft = feet(x), foot = [lerp(ft[0], x + 0.02, a), lerp(0, lerp(0.3, 0.12, b), a)];
+    s.feet = [foot[0], foot[1], ft[2], 0];
+    s.lean = lerp(s.lean, lerp(-0.5, -0.2, b), a);
+    const sx = s.hip[0] + Math.sin(s.lean) * TORSO, sy = s.hip[1] + Math.cos(s.lean) * TORSO;
+    // Out in front, at arm's length and well away from the body, the shoe is held upside down.
+    const out = [sx - 0.62, sy - 0.02 + 0.04 * Math.sin(2 * Math.PI * 4 * t) * c];
+    s.hand = mix(mix([sx, sy - 0.69], reach(s, foot), a), out, b);
+    s.hand2 = mix(freeHand(s), [s.hip[0] - 0.3, s.hip[1] + 0.06], a);
+    if (b > 0) {
+        const tilt = 0.5 * Math.sin(2 * Math.PI * 4 * t) * c, len = 0.17;
+        s.shoe = [s.hand[0], s.hand[1], s.hand[0] - len * Math.cos(tilt), s.hand[1] - 0.05 * b + len * Math.sin(tilt)];
+        if (c > 0.9 && t % 2.4 < 1.5) s.trickle = [s.shoe[2], s.shoe[3] - 0.03];
+    }
+}
+
+// A fall on the way out, t seconds into FALLT, at P.xl: pitch forward while the bucket flies
+// ahead and lands on its side with the sand before it; lie; get up; two steps to the bucket;
+// bend, push the bucket over the sand, turn it upright, rise. Ends two steps further, bucket
+// in hand.
+function fall(s, t) {
+    const xf = P.xl, xg = xf + 2 * P.step, prone = [xf + 0.35, 0.1], lying = [xf + 1.75, 0.17], side = Math.PI / 2;
+    const flat = Math.min(P.load, capacity(PAIL, side));
+    const down = q => {                                  // q: 0 standing at xf, 1 flat on the ground
+        s.x = xf; s.f = 1;
+        s.hip = mix([xf, P.stand], prone, q);
+        s.lean = 1.45 * q;
+        const st = ss((q - 0.2) / 0.6);
+        s.feet = [lerp(xf + P.step / 2, xf - 0.5, st), 0.1 * Math.sin(Math.PI * st), lerp(xf - P.step / 2, xf - 0.52, st), 0.05 * Math.sin(Math.PI * st)];   // the legs end up stretched out behind
+        s.knee = [1 - q, 0.3 + 0.7 * q];
+        s.hand2 = mix(freeHand(s), reach(s, [xf + 1.15, 0.04]), ss(2 * q));   // both hands go out to break the fall
+    };
+    s.pail = { c: lying, a: side }; s.carried = flat; s.spill = P.load - flat;
+    if (t < FALL.drop) {
+        const q = (t / FALL.drop) * (t / FALL.drop), u = clamp(t / 0.55);
+        down(q);
+        s.hand = mix([xf, CARRY], reach(s, [xf + 1.25, 0.04]), q);
+        s.pail = { c: [lerp(xf, lying[0], u), lerp(CARRY, lying[1], u) + 0.35 * Math.sin(Math.PI * u)], a: side * u };
+        s.carried = Math.min(P.load, capacity(PAIL, side * u)); s.spill = P.load - s.carried;
+        return;
+    }
+    t -= FALL.drop;
+    if (t < FALL.lie) { down(1); s.hand = reach(s, [xf + 1.25, 0.04]); return; }
+    t -= FALL.lie;
+    if (t < FALL.up) {
+        const q = ss(t / FALL.up);
+        down(1 - q);
+        s.hand = mix(reach(s, [xf + 1.25, 0.04]), [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69], q);
+        return;
+    }
+    t -= FALL.up;
+    const hang = x => [x, P.stand + TORSO - 0.69];
+    if (t < FALL.walk) { s.x = lerp(xf, xg, t / FALL.walk); s.f = 1; s.hand = hang(s.x); return; }
+    t -= FALL.walk; s.x = xg; s.f = 1;
+    if (t < FALL.bend) {
+        const r = ss(t / FALL.bend);
+        crouch(s, xg, 1, r); s.hand = mix(hang(xg), reach(s, lying), r);
+        return;
+    }
+    t -= FALL.bend; crouch(s, xg, 1, 1);
+    const pushed = [lying[0] + 0.2, lying[1]];
+    if (t < FALL.push) { s.pail = { c: mix(lying, pushed, ss(t / FALL.push)), a: side }; s.hand = s.pail.c; return; }
+    t -= FALL.push; s.pail = null;
+    if (t < FALL.turn) {
+        const r = ss(t / FALL.turn);
+        s.hand = mix(pushed, [xg + 0.5, 0.45], r); s.angle = side * (1 - r);
+        s.carried = Math.min(P.load, capacity(PAIL, s.angle)); s.spill = P.load - s.carried;
+        return;
+    }
+    t -= FALL.turn;
+    const r = ss(t / FALL.rise);
+    s.carried = P.load; s.spill = 0;
+    crouch(s, xg, 1, 1 - r); s.hand = mix([xg + 0.5, 0.45], [xg, CARRY], r);
+}
+
+// Dozing off, v seconds into the d it takes: sitting on the bucket, the head sinks further and
+// further forward, then the figure startles upright, and it starts again.
+function doze(s, v, d) {
+    sit(s, v, d, P.x0, seatSide);
+    if (v < dn() || v > d - up()) return;
+    const t = v - dn(), calm = ss(Math.min(t, d - up() - v) / 0.8), p = (t % 5.5) / 5.5;
+    const sink = p < 0.85 ? (p / 0.85) * (p / 0.85) : 1 - ss((p - 0.85) / 0.06);
+    s.lean = -seatSide * (0.12 + 0.6 * sink * calm);
+    s.hand = [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69];
+}
+
+// Sand through the fingers, v seconds into the d it takes: sitting on the bucket facing the
+// pile, bend to take a handful from its foot, hold the hand up above it and let the sand
+// run out, back onto the pile.
+function sift(s, v, d) {
+    const x = P.x0;
+    sit(s, v, d, x, 1);
+    if (v < dn() || v > d - up()) return;
+    const span = d - dn() - up(), n = Math.max(1, Math.floor(span / 4.5)), per = span / n, a = Math.min(v - dn(), span - 1e-9) % per;
+    const hang = () => [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69], high = [x - 0.45, 0.55];
+    if (a < 1.2) {
+        const r = Math.sin(Math.PI * a / 1.2);
+        s.lean = lerp(-0.12, -1.2, r);
+        s.hand = mix(hang(), reach(s, [x - 0.4, 0.08]), r);
+    } else if (a < 1.7) {
+        const r = ss((a - 1.2) / 0.5);
+        s.lean = lerp(-0.12, -0.7, r); s.hand = mix(hang(), high, r);
+    } else if (a < per - 0.6) {
+        s.lean = -0.7; s.hand = high; s.trickle = [high[0], high[1] - 0.04];
+    } else {
+        const r = ss((a - (per - 0.6)) / 0.6);
+        s.lean = lerp(-0.7, -0.12, r); s.hand = mix(high, hang(), r);
+    }
+}
+
+// A stroll with a purpose, v seconds into the d it takes: turn, three steps away at a normal pace, look at
+// the far pile with a hand above the eyes, turn around, look at the near pile the same way,
+// walk back and turn again. Every turn is a move of its own.
+function stroll(s, v, d) {
+    const TURN = 0.5, pace = Math.min(0.65, (d - 2 * TURN - 3.6) / 6), walk = 3 * pace, stay = d - 2 * TURN - 2 * walk;
+    const far = P.x0 + 3 * P.step, t = v - TURN;
+    s.x = P.x0; s.hand = [s.x, CARRY];
+    if (v < TURN) { pivot(s, v / TURN, -1); return; }                       // turn away from the pile
+    if (v > d - TURN) { pivot(s, (v - (d - TURN)) / TURN, -1); return; }    // back: turn around again
+    if (t < walk) { s.x = lerp(P.x0, far, t / walk); s.f = 1; s.hand = [s.x, CARRY]; return; }
+    if (t > walk + stay) { s.x = lerp(far, P.x0, (t - walk - stay) / walk); s.f = -1; s.hand = [s.x, CARRY]; return; }
+    // At the far end: look at the pile ahead, turn around, look at the pile behind.
+    const a = t - walk, half = (stay - 0.6) / 2;
+    s.x = far; s.hand = [s.x, CARRY];
+    if (a < half) fidget(s, 3, a, ss(Math.min(a, half - a) / 0.35), false, 1);
+    else if (a < half + 0.6) pivot(s, (a - half) / 0.6, 1);
+    else fidget(s, 3, a - half - 0.6, ss(Math.min(a - half - 0.6, stay - a) / 0.35), false, -1);
+}
+
+// Putting the bucket down behind, e seconds in (takes BD): turn to the pile, bend, set it
+// down, come up again. Run backwards it is picking the bucket up.
+const BD = 1.3;
+function bucketDown(s, e, x, side = -1, off = 0.36) {
+    const spot = [x + side * off, 0.34];
+    s.x = x; s.f = side;
+    if (e < 0.8) { const r = ss(e / 0.8); crouch(s, x, side, r); s.hand = mix([x, CARRY], reach(s, spot), r); return; }
+    const r = ss((e - 0.8) / 0.5);
+    s.pail = { c: spot, a: 0 };
+    crouch(s, x, side, 1 - r);
+    s.hand = mix(spot, [s.hip[0] + Math.sin(s.lean) * TORSO, s.hip[1] + Math.cos(s.lean) * TORSO - 0.69], r);
+}
+
+// Throwing a pebble, v seconds into the d it takes: put the bucket down, pick a pebble off
+// the path, swing back and throw it at the other pile (it flies in free fall), watch it go.
+// As often as fits; then pick the bucket up again.
+function throwing(s, v, d) {
+    const x = P.x0, e = Math.min(v, d - v), g = 9.81;
+    if (e < BD) { bucketDown(s, e, x); return; }
+    s.x = x; s.f = 1; s.pail = { c: [x - 0.36, 0.34], a: 0 };
+    const span = d - 2 * BD, n = Math.max(1, Math.floor(span / 3.2)), per = span / n, a = Math.min(v - BD, span - 1e-9) % per;
+    const rest = [x, P.stand + TORSO - 0.69], at = (lean, dx, dy) => [x + Math.sin(lean) * TORSO + dx, P.stand + Math.cos(lean) * TORSO + dy];
+    const from = at(0.2, 0.45, 0.4), land = [P.x1 + 0.5 - (P.dx || 0), 0.03], fly = 0.9;
+    s.hand = rest;
+    if (a < 0.6) {
+        const r = ss(a / 0.6);
+        crouch(s, x, 1, r); s.hand = mix(rest, reach(s, [x + 0.45, 0.03]), r);
+    } else if (a < 1.1) {
+        const r = ss((a - 0.6) / 0.5);
+        crouch(s, x, 1, 1 - r); s.hand = mix(reach(s, [x + 0.45, 0.03]), rest, r); s.dot = s.hand;
+    } else if (a < 1.45) {
+        const r = ss((a - 1.1) / 0.35);
+        s.lean = -0.15 * r; s.hand = mix(rest, at(s.lean, -0.35, 0.15), r); s.dot = s.hand;
+    } else if (a < 1.6) {
+        const r = (a - 1.45) / 0.15;
+        s.lean = lerp(-0.15, 0.2, r); s.hand = mix(at(s.lean, -0.35, 0.15), at(s.lean, 0.45, 0.4), r); s.dot = s.hand;
+    } else {
+        const t = a - 1.6, r = ss(t / 0.6);
+        s.lean = lerp(0.2, 0, r); s.hand = mix(at(s.lean, 0.45, 0.4), rest, r);
+        if (t < fly) s.dot = [lerp(from[0], land[0], t / fly), from[1] + (land[1] - from[1]) * t / fly + g * t * (fly - t) / 2];
+    }
+}
+
+const MORE = { robot, panic, jump, toss, pushups, stretch, shoe, doze, sift, stroll, throw: throwing };
+
+// Carrying the full bucket out, p from 0 to 1 along the way. 'high': on both hands above the
+// head. 'front': with both hands before the body, leaning back a little. The first and last
+// bit of the way the bucket moves between that and hanging beside the body.
+function carryOut(s, style, p) {
+    if (style === 'side') return;
+    const w = ss(Math.min(p, 1 - p) / 0.15), sh = shoulder(s);
+    if (style === 'high') {
+        s.hand = mix([s.x, CARRY], [s.x, sh.at[1] + 0.6], w);
+        s.pail = { c: [s.hand[0], s.hand[1] + 0.34 * w], a: 0 };   // the hand slides from the rim to under the bottom
+        s.hand2 = mix(freeHand(s), [s.x + 0.08, sh.at[1] + 0.6], w);
+    } else {
+        s.lean = -0.08 * w;
+        s.hand = mix([s.x, CARRY], [s.x + 0.3, sh.at[1] - 0.38], w);
+        s.hand2 = mix(freeHand(s), s.hand, w);
+    }
+}
+
+// Carrying the empty bucket back, p from 0 to 1 along the way, which takes D seconds. 'hat':
+// upside down over the head, a hand on top. 'toss': thrown up and caught again while walking;
+// the bucket keeps the speed of the walk, so it comes down in the hand.
+function carryBack(s, style, p, D) {
+    if (style === 'side') return;
+    const sh = shoulder(s);
+    if (style === 'hat') {
+        const e = Math.min(p, 1 - p), w = ss(e / 0.14), on = ss((e - 0.14) / 0.05), top = sh.hip[1] + TORSO + 0.34, a = -Math.PI * w;
+        const c = [s.x - 0.38 * Math.sin(Math.PI * w), lerp(CARRY, top + 0.02, w) - 0.36 * on], o = rot([0, -0.34 * w], a);
+        s.pail = { c, a };
+        // Once the bucket sits on the head the hand lets go and hangs.
+        s.hand = mix([c[0] + o[0], c[1] + o[1]], [s.x, sh.at[1] - 0.69], ss((e - 0.2) / 0.06));
+        return;
+    }
+    const n = Math.floor(D / 1.6), lift = 0.25, air = 0.7, g = 9.81;
+    if (n < 1) return;
+    const per = D / n, a = (Math.min(p, 1 - 1e-9) * D) % per, fly = a - lift, top = [s.x - 0.3, 1.3];
+    const up = a < lift ? ss(a / lift) : fly < air ? 1 : 1 - ss((fly - air) / lift);
+    s.hand = mix([s.x, CARRY], top, up);
+    if (fly > 0 && fly < air) {
+        const turn = 2 * Math.PI * fly / air, o = rot([0, 0.17], turn);
+        s.pail = { c: [top[0] + o[0], top[1] - 0.17 + g * fly * (air - fly) / 2 + o[1]], a: turn };
+        s.hand = [top[0], top[1] - 0.12 * Math.sin(Math.PI * fly / air)];
+    }
+}
+
+// The same pose at the other pile.
+function mirror(s) {
+    s.x = -s.x; s.f = -s.f; s.lean = -s.lean; s.angle = -s.angle;
+    if (s.hip) s.hip = [-s.hip[0], s.hip[1]];
+    if (s.hand) s.hand = [-s.hand[0], s.hand[1]];
+    if (s.pail) s.pail = { c: [-s.pail.c[0], s.pail.c[1]], a: -s.pail.a };
+    if (s.feet) s.feet = [-s.feet[0], s.feet[1], -s.feet[2], s.feet[3]];
+    if (s.hand2) s.hand2 = [-s.hand2[0], s.hand2[1]];
+    if (s.shoe) s.shoe = [-s.shoe[0], s.shoe[1], -s.shoe[2], s.shoe[3]];
+    if (s.trickle) s.trickle = [-s.trickle[0], s.trickle[1]];
+}
+
+// State of one moment of a run. t < 0: getting up before the first trip. t >= T: all sand has
+// been moved and the figure sits down at the other pile.
+function stateAt(t) {
+    const s = { left: P.total, right: 0, carried: 0, x: P.x0, f: 1, lean: 0, hip: null, hand: [P.x0, CARRY],
+                angle: 0, pail: null, pie: 0, spill: 0, dot: null, trickle: null, shoe: null, front: false, hand2: null, feet: null, knee: null, pouring: false, phase: 'load', k: 0, done: false };
+    if (t < 0) { s.phase = 'up'; standUp(s, UP + t, P.x0, 1); return s; }
+    if (t >= T) {
+        s.left = 0; s.right = P.total; s.k = P.N; s.phase = 'done'; s.done = true;
+        sitDown(s, t - T, P.x0, 1); mirror(s);
+        return s;
+    }
+    let k = Math.min(P.N - 1, Math.floor(t / P.slot));
+    while (k > 0 && P.starts[k] > t) k--;
+    while (k < P.N - 1 && P.starts[k + 1] <= t) k++;
+    const v = t - P.starts[k], work = P.works[k];
+    s.k = k; s.left -= k * P.load; s.right += k * P.load;
+    const start = s.left, carry = x => [x, CARRY];
+    // After a sand pie the trip starts at the pie instead of at the pile.
+    const fromPie = k > 0 && restPlan(k - 1).at(-1)?.kind === 'pie';
+
+    // The rest is taken on the way back, P.spots[k] steps before the pile; the last steps
+    // follow after it. What the figure does there is worked out as if at the pile and moved.
+    const spot = P.spots[k], pause = work - spot * (P.falls[k] ? (work - FALLT) / 0.9 : work) * PH.back / STEPS, vw = v < pause ? v : v - P.rests[k];
+    if (v >= pause && v < pause + P.rests[k]) {
+        // Back at the pile with an empty bucket, waiting for the next trip.
+        // Find what the figure is doing now, and how far into it.
+        let w = v - pause, act = null;
+        P.dx = spot * P.step;
+        const plan = restPlan(k);
+        let n = 0;
+        for (; n < plan.length; n++) { act = plan[n]; if (w < act.dur || n === plan.length - 1) break; w -= act.dur; }
+        seatSide = P.sides[k];
+        const joins = other => !!SEATED[act.kind] && !!other && !!SEATED[other.kind] && sideOf(other.kind) === sideOf(act.kind);
+        joinIn = joins(plan[n - 1]); joinOut = joins(plan[n + 1]);
+        const d = act.dur;
+        s.phase = act.kind; s.f = -1;
+        s.right += P.load;
+        if (act.kind === 'sit') sit(s, w, d, P.x0, seatSide);
+        else if (act.kind === 'hat') hat(s, w, d);
+        else if (act.kind === 'dance') dance(s, w, d);
+        else if (act.kind === 'lie') lie(s, w, d);
+        else if (act.kind === 'watch') watch(s, w, d);
+        else if (act.kind === 'look') look(s, w, d);
+        else if (MORE[act.kind]) MORE[act.kind](s, w, d);
+        else if (act.kind === 'pie') pie(s, w, d);
+        s.left = start - P.load - s.carried - s.pie;
+        const dx = spot * P.step;
+        s.x += dx; s.hand = [s.hand[0] + dx, s.hand[1]];
+        if (s.hip) s.hip = [s.hip[0] + dx, s.hip[1]];
+        if (s.pail) s.pail = { c: [s.pail.c[0] + dx, s.pail.c[1]], a: s.pail.a };
+        if (s.feet) s.feet = [s.feet[0] + dx, s.feet[1], s.feet[2] + dx, s.feet[3]];
+        if (s.dot) s.dot = [s.dot[0] + dx, s.dot[1]];
+        if (s.hand2) s.hand2 = [s.hand2[0] + dx, s.hand2[1]];
+        if (s.shoe) s.shoe = [s.shoe[0] + dx, s.shoe[1], s.shoe[2] + dx, s.shoe[3]];
+        if (s.trickle && act.kind === 'shoe') s.trickle = [s.trickle[0] + dx, s.trickle[1]];
+        P.dx = 0;
+        return s;
+    }
+    // A trip with a fall: the same trip, with the fall after the first two steps out. The
+    // fall itself covers the next two steps.
+    let u = vw / work;
+    if (P.falls[k]) {
+        const base = (work - FALLT) / 0.9, at = 0.3 * base;
+        if (vw >= at && vw < at + FALLT) { s.phase = 'fall'; s.left = start - P.load; fall(s, vw - at); return s; }
+        u = vw < at ? vw / base : 0.4 + (vw - at - FALLT) / base;
+    }
+    if (u < PH.load) {
+        if (fromPie) pieScoop(s, u / PH.load); else dip(s, u / PH.load);
+        s.left = start - s.carried - s.pie;
+    } else if (u < PH.load + PH.out) {
+        s.phase = 'out';
+        s.x = lerp(fromPie ? P.xa : P.x0, P.x1, (u - PH.load) / PH.out);
+        s.hand = carry(s.x); s.left = start - P.load; s.carried = P.load;
+        if (!fromPie) carryOut(s, P.outs[k], (u - PH.load) / PH.out);
+    } else if (u < 1 - PH.back) {
+        s.phase = 'tip';
+        const p = (u - PH.load - PH.out) / PH.tip;
+        const r = p < 0.4 ? ss(p / 0.4) : p < 0.6 ? 1 : 1 - ss((p - 0.6) / 0.4);
+        s.x = P.x1; s.angle = POUR * r;
+        // Held upside down, the bucket gets two shakes.
+        if (p > 0.4 && p < 0.6) s.angle += 0.25 * Math.sin(4 * Math.PI * (p - 0.4) / 0.2);
+        s.hand = mix(carry(s.x), [s.x + 0.66, 0.92], r);
+        s.lean = 0.4 * r;
+        // The other hand holds the bottom of the bucket while it is tipped.
+        const sh = shoulder(s), under = rot([0, -0.3], s.angle), grip = [s.hand[0] + under[0], s.hand[1] + under[1]];
+        const far = Math.min(1, 0.73 / Math.hypot(grip[0] - sh.at[0], grip[1] - sh.at[1]));
+        s.hand2 = mix(freeHand(s), [sh.at[0] + (grip[0] - sh.at[0]) * far, sh.at[1] + (grip[1] - sh.at[1]) * far], r);
+        s.left = start - P.load;
+        s.carried = p < 0.6 ? Math.min(P.load, capacity(PAIL, s.angle)) : 0;
+        s.right += P.load - s.carried;
+        s.pouring = p < 0.45 && s.carried < P.load && s.carried > 0;
+    } else {
+        s.phase = 'back';
+        s.x = lerp(P.x1, P.x0, (u - 1 + PH.back) / PH.back);
+        s.hand = carry(s.x); s.left = start - P.load; s.right += P.load; s.f = -1;
+        carryBack(s, P.backs[k], (u - 1 + PH.back) / PH.back, PH.back * (P.falls[k] ? (work - FALLT) / 0.9 : work));
+    }
+    return s;
+}
+
+function sizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = W * dpr; canvas.height = H * dpr;
+    // Sized in pixels: 100vh is taller than the visible window on phones and would stretch the drawing.
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function resize() {
+    if (!P) { drawChooser(); return; }
+    sizeCanvas();
+    groundY = H * (W > H ? 0.74 : 0.62);
+    // The two piles together are widest when the sand is split in half (√2 × the full base);
+    // the view pans along with them, so it does not need room for two full piles.
+    const span = Math.max(10, Math.SQRT2 * P.maxBase + GAP + 1.2);
+    const tall = Math.max(P.maxH, 2.4) + 0.4;
+    scale = Math.max(1, Math.min(W / span, (groundY - 70) / tall));
+    if (window.span) scale = Math.min(W / 6.5, (groundY - 10) / 2.6);
+}
+
+const lw = m => Math.max(m, 1.5 / scale);   // line width in metres, at least 1.5 px
+function line(...pts) {
+    ctx.beginPath(); ctx.moveTo(pts[0], pts[1]);
+    for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
+    ctx.stroke();
+}
+function fillPoly(poly) {
+    if (poly.length < 3) return;
+    ctx.beginPath(); ctx.moveTo(poly[0][0], poly[0][1]);
+    for (let i = 1; i < poly.length; i++) ctx.lineTo(poly[i][0], poly[i][1]);
+    ctx.closePath(); ctx.fill();
+}
+
+// Pile with its inner foot fixed at footX; it grows away from the middle (side -1 or +1).
+function pile(footX, side, A) {
+    if (A <= 0) return;
+    const h = Math.sqrt(A * TAN), b = 2 * h / TAN, px = footX + side * b / 2;
+    ctx.fillStyle = SAND;
+    ctx.beginPath();
+    ctx.moveTo(footX, 0);
+    ctx.lineTo(px - side * b * 0.08, h * 0.84);
+    ctx.quadraticCurveTo(px, h, px + side * b * 0.08, h * 0.84);
+    ctx.lineTo(footX + side * b, 0);
+    ctx.closePath(); ctx.fill();
+    // Shaded far side.
+    ctx.fillStyle = 'rgba(90, 55, 10, 0.13)';
+    ctx.beginPath(); ctx.moveTo(px, h * 0.92); ctx.lineTo(px + b / 2, 0); ctx.lineTo(px - b * 0.12, 0); ctx.closePath(); ctx.fill();
+    // Grains on a jittered grid that is fixed to the ground, so a shrinking pile uncovers
+    // them instead of dragging them along.
+    if (!(scale > 0)) return;                             // no room to draw in: a grid of grains would never end
+    const cell = 7 / scale, d = 1.6 / scale, x0 = Math.min(footX, footX + side * b);
+    for (let i = Math.floor(x0 / cell); i * cell < x0 + b; i++) {
+        for (let j = 0; j * cell < h; j++) {
+            const r = Math.sin(i * 127.1 + j * 311.7) * 43758.5453, r1 = r - Math.floor(r), r2 = (r1 * 57.3) % 1;
+            const x = (i + r1) * cell, y = (j + r2) * cell;
+            if (y + d * 3 > Math.min(h * 0.88, (b / 2 - Math.abs(x - px)) * TAN)) continue;
+            ctx.fillStyle = r2 < 0.5 ? '#a87a2c' : '#e3bc6c';
+            ctx.fillRect(x, y, d, d);
+        }
+    }
+}
+
+// Mound on a flat base from (x, y) with width b; area under the curve equals A.
+function mound(x, y, b, A) {
+    if (A <= 0) return;
+    const c = Math.max(3 * A / b, 3 / scale);
+    ctx.fillStyle = SAND;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + b / 2, y + c, x + b, y); ctx.closePath(); ctx.fill();
+}
+
+// Arm or leg from a to b in two parts of length seg. If b is out of reach the limb stops
+// short. The joint lies beside the middle, on the side that points most along (kx, ky).
+// Returns where the limb ends.
+function limb(ax, ay, bx, by, seg, kx, ky) {
+    const dx = bx - ax, dy = by - ay, far = Math.hypot(dx, dy) || 1e-6, d = Math.min(far, 2 * seg * 0.999);
+    const ex = ax + dx / far * d, ey = ay + dy / far * d, bend = Math.sqrt(seg * seg - d * d / 4);
+    let jx = -dy / far * bend, jy = dx / far * bend;
+    if (jx * kx + jy * ky < 0) { jx = -jx; jy = -jy; }
+    line(ax, ay, (ax + ex) / 2 + jx, (ay + ey) / 2 + jy, ex, ey);
+    return [ex, ey];
+}
+
+// Figure at x on the given feet, bent from the hip by lean (rad, positive = to the right),
+// reaching for target and facing f (1 = right, -1 = left). Knees bend forward, or the way
+// knee points; elbows bend to the back, or outwards with front. The hip is above x at the height the planted leg
+// allows, unless hip gives its place. Returns where the hand ends up.
+function body(x, ft, lean, target, f, hip, knee, target2, front) {
+    const hx = hip ? hip[0] : x, hy = hip ? hip[1] : Math.sqrt(LEG * LEG - (ft[0] - x) * (ft[0] - x));
+    const sx = hx + Math.sin(lean) * TORSO, sy = hy + Math.cos(lean) * TORSO;
+    ctx.strokeStyle = INK; ctx.fillStyle = INK; ctx.lineWidth = lw(0.07); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // Facing the viewer (front) each elbow points out to its own side.
+    if (target2) limb(sx, sy, target2[0], target2[1], ARM, front ? Math.sign(target2[0] - sx) || -1 : -f, front ? 0.2 : -1);   // the other arm, drawn first so it lies behind
+    const kx = knee ? knee[0] : f, ky = knee ? knee[1] : 0.3;
+    limb(hx, hy, ft[0], ft[1], LEG / 2, kx, ky);
+    limb(hx, hy, ft[2], ft[3], LEG / 2, kx, ky);
+    line(hx, hy, sx, sy);
+    ctx.beginPath(); ctx.arc(hx + Math.sin(lean) * (TORSO + 0.2), hy + Math.cos(lean) * (TORSO + 0.2), 0.14, 0, 7); ctx.fill();
+    return limb(sx, sy, target[0], target[1], ARM, front ? Math.sign(target[0] - sx) || 1 : -f, front ? 0.2 : -1);
+}
+
+// Bucket held at hand, turned clockwise by angle (rad). Returns the lower rim.
+function bucket(hand, angle, carried) {
+    const at = p => { const q = rot(p, angle); return [hand[0] + q[0], hand[1] + q[1]]; };
+    ctx.fillStyle = SAND;
+    fillPoly(contents(PAIL, angle, carried).map(q => [hand[0] + q[0], hand[1] + q[1]]));
+    const b = PAIL.map(at);
+    ctx.strokeStyle = INK; ctx.lineWidth = lw(0.05); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    line(b[0][0], b[0][1], b[1][0], b[1][1], b[2][0], b[2][1], b[3][0], b[3][1]);
+    return b[3][1] < b[0][1] ? b[3] : b[0];
+}
+
+function stream(x, top, t) {
+    ctx.fillStyle = SAND;
+    const r = Math.max(0.03, 1 / scale);
+    for (let i = 0; i < 7; i++) {
+        const v = (t * 1.7 + i / 7) % 1;
+        ctx.beginPath(); ctx.arc(x + 0.04 * Math.sin(i * 2.4), top * (1 - v * v), r, 0, 7); ctx.fill();
+    }
+}
+
+// The figure with its bucket, for state s.
+function worker(s, anim) {
+    if (s.trickle) stream(s.trickle[0], s.trickle[1], anim);
+    if (s.dot) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(s.dot[0], s.dot[1], Math.max(0.045, 2 / scale), 0, 7); ctx.fill(); }
+    if (s.spill > 0) mound(P.xl + 1.75, 0, 0.5, s.spill);
+    if (s.pie > 0) { ctx.fillStyle = SAND; fillPoly(piePoly(s.pie).map(q => [P.xp + q[0], q[1]])); }
+    if (s.pail) bucket(s.pail.c, s.pail.a, s.carried);
+    if (s.shoe) line([s.shoe[0], s.shoe[1]], [s.shoe[2], s.shoe[3]]);
+    const hand = body(s.x, s.feet || feet(s.x), s.lean, s.hand, s.f, s.hip, s.knee, s.hand2 || freeHand(s), s.front);
+    if (s.pail) return;
+    const rim = bucket(hand, s.angle, s.carried);
+    if (s.pouring) stream(rim[0], rim[1], anim);
+}
+
+// Which run is going on and how far it is. When the hourglass turns itself, run n starts
+// at n × T and every next run goes the other way.
+function clock(now) {
+    let e = frozen === null ? (now - startMs) / 1000 : frozen;
+    if (span && frozen === null) e = span[0] + (((e % (span[1] - span[0])) + (span[1] - span[0])) % (span[1] - span[0]));
+    if (!loop || e < 0) return { t: e, d: dir, n: 0 };
+    const n = Math.floor(e / T);
+    return { t: e - n * T, d: n % 2 ? -dir : dir, n };
+}
+
+function draw() {
+    if (!running) return;
+    if (window.innerWidth !== W || window.innerHeight !== H) resize();   // phones do not always report a new size
+    if (W < 1 || H < 1) { requestAnimationFrame(draw); return; }
+    const now = Date.now(), c = clock(now), s = stateAt(c.t), anim = now / 1000;
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(W / 2, groundY); ctx.scale(scale * c.d, -scale);
+    if (span) ctx.translate(-s.x, 0);                    // a looping part is shown close up, following the figure
+    else ctx.translate((Math.sqrt(Math.max(0, s.left)) - Math.sqrt(s.right)) / Math.sqrt(TAN), 0);   // keep both piles centred
+
+    pile(-GAP / 2, -1, s.left);
+    pile(GAP / 2, 1, s.right);
+    ctx.strokeStyle = INK; ctx.lineWidth = lw(0.03);
+    line(-W / scale - P.maxBase, 0, W / scale + P.maxBase, 0);
+    worker(s, anim);
+    ctx.restore();
+
+    hint.hidden = !s.done;
+    canvas.classList.toggle('running', !s.done);
+    const title = s.done ? 'klaar · zandloper' : 'zandloper';
+    if (document.title !== title) document.title = title;
+    if (!debug.hidden) {
+        const left = Math.max(0, T - c.t);
+        debug.textContent = `rit ${Math.min(s.k + 1, P.N)}/${P.N} · ${s.phase} · ${P.works[Math.min(s.k, P.N - 1)].toFixed(1)} s werk + ${P.rests[Math.min(s.k, P.N - 1)].toFixed(1)} s rust · emmer ${P.load.toFixed(3)} m² · berg ${P.total.toFixed(2)} m²` +
+            `\nnog ${fmt(left)}${loop ? ' · ronde ' + (c.n + 1) : ''}`;
+    }
+    requestAnimationFrame(draw);
+}
+
+function fmt(sec) {
+    const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = Math.floor(sec % 60);
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0');
+}
+
+// State lives in the hash (#t=seconds&s=startMs&d=direction&l=turns itself, and r=rest when
+// one kind of rest is forced), so a reload continues the run.
+function start(seconds, direction, at, turns) {
+    T = seconds; dir = direction; startMs = at || Date.now(); loop = turns;
+    P = makePlan(T);
+    history.replaceState(null, '', `#t=${T}&s=${startMs}&d=${dir}&l=${loop ? 1 : 0}${force || always ? '&r=' + (force || always) : ''}`);
+    ui.hidden = true; loopLabel.hidden = true; back.hidden = false;
+    // The chosen duration and mode stay in view.
+    const named = TIMES.find(([t]) => t === T);
+    const name = document.createElement('strong');
+    name.textContent = 'Zandloper';
+    info.replaceChildren(name, (named ? named[1] : fmt(T)) + (loop ? ' · continu' : ''));
+    info.hidden = !!window.span; if (window.span) back.hidden = true;
+    resize();
+    if (!running) { running = true; requestAnimationFrame(draw); }
+}
+
+// Duration screen: every pile at the size it will have, on one scale. Side by side on a wide
+// screen, stacked on a narrow one. A transparent button lies over each pile.
+function drawChooser() {
+    sizeCanvas();
+    ctx.clearRect(0, 0, W, H);
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const items = TIMES.map(([t, label]) => { const p = makePlan(t); return { t, label, h: p.maxH, b: p.maxBase, total: p.total }; });
+    const sumB = items.reduce((a, i) => a + i.b, 0), sumH = items.reduce((a, i) => a + i.h, 0), maxB = Math.max(...items.map(i => i.b));
+    const labelH = 2.4 * rem, boxes = [];
+    const world = (cx, gy, fn) => { ctx.save(); ctx.translate(cx, gy); ctx.scale(scale, -scale); fn(); ctx.restore(); };
+    const ground = (cx, gy, halfW) => world(cx, gy, () => { ctx.strokeStyle = INK; ctx.lineWidth = lw(0.03); line(-halfW, 0, halfW, 0); });
+    const stand = x => [x + 0.28, 0, x - 0.28, 0];
+    const person = x => bucket(body(x, stand(x), 0, [x, CARRY], 1), 0, 0);
+    if (W > H * 1.15) {
+        const between = 1.2, man = 3.2, span = man + sumB + between * (items.length - 1) + 2;
+        scale = Math.min(W / span, H * 0.5 / 3.8);
+        const gy = H * 0.62;
+        let x = -span / 2 + 1 + man;
+        world(W / 2, gy, () => {
+            for (const it of items) {
+                pile(x, 1, it.total);
+                boxes.push([W / 2 + (x - between / 2) * scale, gy - it.h * scale - rem, (it.b + between) * scale, it.h * scale + rem + labelH]);
+                x += it.b + between;
+            }
+        });
+        ground(W / 2, gy, W / scale);
+        world(W / 2, gy, () => person(-span / 2 + 1));
+    } else {
+        const pad = labelH + 1.4 * rem;
+        scale = Math.min(W * 0.88 / maxB, (H - items.length * pad - 2 * rem) / sumH);
+        let y = (H - sumH * scale - items.length * pad) / 2 + 0.7 * rem;
+        items.forEach((it, n) => {
+            const gy = y + it.h * scale;
+            world(W / 2, gy, () => pile(-it.b / 2, 1, it.total));
+            ground(W / 2, gy, maxB / 2 + 0.4);
+            if (n === 0 && maxB / 2 - it.b / 2 > 2.2) world(W / 2, gy, () => person(-it.b / 2 - 2.6));
+            boxes.push([0, y - 0.5 * rem, W, it.h * scale + 0.5 * rem + labelH]);
+            y = gy + pad;
+        });
+    }
+    ui.replaceChildren(...items.map((it, n) => {
+        const b = document.createElement('button');
+        b.textContent = it.label; b.dataset.t = it.t;
+        const [l, t, w, hh] = boxes[n];
+        b.style.cssText = `left:${l}px;top:${t}px;width:${w}px;height:${hh}px`;
+        return b;
+    }));
+}
+
+function choose() {
+    running = false; P = null;
+    history.replaceState(null, '', location.pathname);
+    hint.hidden = true; canvas.classList.remove('running');
+    document.title = 'zandloper';
+    ui.hidden = false; loopLabel.hidden = false; back.hidden = true; info.hidden = true;
+    drawChooser();
+}
+
+// The choice for turning itself is remembered for the next visit.
+try { if (localStorage.getItem('zandloper-loop') === '0') loopBox.checked = false; } catch (e) {}
+loopBox.addEventListener('change', () => { try { localStorage.setItem('zandloper-loop', loopBox.checked ? '1' : '0'); } catch (e) {} });
+
+const h = new URLSearchParams(location.hash.slice(1));
+if (h.get('r') === 'pie' || ACTS[h.get('r')]) force = h.get('r');
+if (h.get('r') === 'fall' || h.get('r') === 'watch') always = h.get('r');
+if (h.get('at') !== null && isFinite(Number(h.get('at')))) frozen = Number(h.get('at'));
+if (Number(h.get('to')) > Number(h.get('from'))) window.span = span = [Number(h.get('from')), Number(h.get('to'))];
+if (Number(h.get('t')) > 0) start(Number(h.get('t')), Number(h.get('d')) === -1 ? -1 : 1, Number(h.get('s')) || 0, h.get('l') !== '0');
+else drawChooser();
+
+ui.addEventListener('click', e => { if (e.target.dataset.t) start(Number(e.target.dataset.t), 1, 0, loopBox.checked); });
+// Turning by hand: the next run starts a moment later, so the figure can get up first.
+canvas.addEventListener('click', () => { if (running && !loop && Date.now() - startMs >= T * 1000) start(T, -dir, Date.now() + UP * 1000, false); });
+addEventListener('keydown', e => {
+    if (e.target.tagName === 'INPUT') return;
+    if (e.key === 'd') debug.hidden = !debug.hidden;
+    if (e.key === 'Escape' && running) choose();
+});
+addEventListener('resize', resize);
+
+// The × button shows on pointer activity and fades after 3 s.
+let idleTimer;
+function wake() { back.classList.remove('idle'); clearTimeout(idleTimer); idleTimer = setTimeout(() => back.classList.add('idle'), 3000); }
+addEventListener('pointermove', wake); addEventListener('pointerdown', wake);
+back.addEventListener('click', choose);
+</script>
+</body>
+</html>
